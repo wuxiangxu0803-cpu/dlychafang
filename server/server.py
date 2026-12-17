@@ -303,9 +303,10 @@ class Handler(BaseHTTPRequestHandler):
                         raise BadRequest("row must be an object")
                     all_keys.update(r.keys())
                 cols = ensure_columns(conn, table, all_keys)
-                for c in conflict_cols:
-                    if c not in cols:
-                        raise BadRequest("unknown conflict column: %s" % c)
+                if is_upsert:
+                    for c in conflict_cols:
+                        if c not in cols:
+                            raise BadRequest("unknown conflict column: %s" % c)
                 returned_ids = []
                 for r in rows:
                     keys = [k for k in r.keys()]

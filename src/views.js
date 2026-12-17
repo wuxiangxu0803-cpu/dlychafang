@@ -89,10 +89,10 @@ var NAV = [
   ] },
   { g: "mentor", t: "导师类", items: [
     { k: "mentor_rooms",  t: "导师房间查询" },
-    { k: "arrivals",      t: "报到登记",     perm: "arrive.view" },
     { k: "mentor_pickup", t: "来程登记" },
-    { k: "mentor_leave",  t: "离营登记" },
-    { k: "mentor_return", t: "返程方式" }
+    { k: "arrivals",      t: "报到登记",     perm: "arrive.view" },
+    { k: "mentor_return", t: "返程方式" },
+    { k: "mentor_leave",  t: "离营登记" }
   ] },
   { g: "leader", t: "队长类", items: [] },
   { g: "room", t: "房间类", items: [

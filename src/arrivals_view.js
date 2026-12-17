@@ -27,20 +27,33 @@ function roomsOfTeacher(name){
   });
 }
 
+/* 迭代 48：不住宿（走读）的孩子不再合并成一个虚拟房间，按生活老师拆开
+   （例如 崔智博 / 郝小婷 / 兰雨河 各算各的人数和名单，不再只算到人数最多的那个老师头上）；
+   内部键用「不住宿#老师」，显示名「不住宿（老师）」 */
+function nsRoomKey(teacher){
+  return NOSTAY + "#" + (String(teacher == null ? "" : teacher).trim() || "未分配");
+}
+function isNsRoomKey(no){ return String(no || "").indexOf(NOSTAY + "#") === 0; }
 function roomsAll(){
   var map = {}, order = [];
   DB.members.forEach(function(m){
-    var no = String(m.room_no || "未分房");
-    if(!map[no]){ map[no] = { no: no, house: m.house || "", kids: [] }; order.push(no); }
+    var raw = String(m.room_no || "未分房");
+    var ns = isNoStay(m) || isNoStayRoom(raw);
+    var no = ns ? nsRoomKey(m.teacher_name) : raw;
+    if(!map[no]){ map[no] = { no: no, house: ns ? "" : (m.house || ""), kids: [], ns: ns }; order.push(no); }
     map[no].kids.push(m);
   });
-  order.sort(function(a, b){ return String(a).localeCompare(String(b), "zh"); });
+  order.sort(function(a, b){
+    var na = isNsRoomKey(a), nb = isNsRoomKey(b);
+    if(na !== nb) return na ? 1 : -1;
+    return String(a).localeCompare(String(b), "zh");
+  });
   return order.map(function(no){
     var r = map[no];
     r.kids.sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
     r.teacher = modeOf(r.kids, "teacher_name") || "未分配";
     r.leader = modeOf(r.kids, "leader_name") || "未挂队长";
-    r.label = roomName(r.no, r.house);
+    r.label = r.ns ? (NOSTAY + "（" + r.teacher + "）") : roomName(r.no, r.house);
     r.s = tally(r.kids);
     r.left = r.s.pending + r.s.none;
     r.missing = r.kids.filter(function(k){
@@ -69,7 +82,7 @@ function allTeachers(){
     var t = String(r.teacher || "未分配").trim() || "未分配";
     if(!map[t]){ map[t] = { name: t, rooms: [], roomLabels: [], leaders: {}, kids: [] }; order.push(t); }
     map[t].rooms.push(r.no);
-    map[t].roomLabels.push(r.label);
+    map[t].roomLabels.push(r.ns ? NOSTAY : r.label);
     map[t].leaders[r.leader] = 1;
     map[t].kids = map[t].kids.concat(r.kids);
   });
@@ -587,15 +600,15 @@ function viewArrivals(){
   }
 
   var html = '<div class="hd"><div><h2>报到登记</h2><p id="arSub">' + esc(PERIOD.label) + " · 报到日 " +
-      esc(dmd(arriveDay())) + " · " + DB.members.length + " 人 / " + roomCount() + " 间房</p></div>" +
+      esc(dmd(arriveDay())) + " · " + DB.members.length + " 人 / " + roomCount() + " 间房" + nsSummary() + "</p></div>" +
     '<div class="bar"><span class="hint" id="arNote" style="margin:0"></span>' +
       '<button class="btn sm" id="arReload">刷新</button></div></div>';
 
-  html += '<div class="agrid" id="aGrid">' +
-    '<div class="acard2 ok" data-stat="arrived" title="点开看是谁到了"><b id="sArr">0</b><span id="sArrLbl">已到达</span></div>' +
-    '<div class="acard2 warn" data-stat="pending" title="点开看还没到的是谁"><b id="sPend">0</b><span>未到达</span></div>' +
-    '<div class="acard2 bad" data-stat="over" title="点开看超时的是谁"><b id="sOver">0</b><span>过了预计时间还没到</span></div>' +
-    '<div class="acard2" data-stat="rate" title="点开看按房间的报到率"><b id="sRate">0%</b><span>报到率</span></div>' +
+  /* 迭代 48：上方统计只分三类 —— 已到达并录公安网 / 已到达未录公安网 / 未到（未到 = 未到达 + 还没登记） */
+  html += '<div class="agrid three" id="aGrid">' +
+    '<div class="acard2 ok" data-stat="arrived_police" title="点开看已到达并录公安网的是谁"><b id="sPol">0</b><span>已到达并录公安网</span></div>' +
+    '<div class="acard2 b" data-stat="arrived_nopolice" title="点开看已到达还没录公安网的是谁"><b id="sNoPol">0</b><span>已到达未录公安网</span></div>' +
+    '<div class="acard2 warn" data-stat="notarrived" title="点开看还没到的是谁"><b id="sNot">0</b><span>未到</span></div>' +
     "</div>";
 
   html += '<div class="panel">' +
@@ -636,17 +649,27 @@ function viewArrivals(){
 
 function roomCount(){
   var s = {};
-  DB.members.forEach(function(m){ s[String(m.room_no || "")] = 1; });
+  DB.members.forEach(function(m){
+    var no = String(m.room_no || "");
+    if(isNoStay(m) || isNoStayRoom(no)) return;   /* 不住宿不是真房间，不算进「几间房」 */
+    s[no] = 1;
+  });
   return Object.keys(s).length;
+}
+/* 不住宿的孩子按生活老师拆开算：标题里写清楚 N 人 / M 位老师，不再笼统叫「走读 / 不住宿」 */
+function nsSummary(){
+  var kids = DB.members.filter(isNoStay);
+  if(!kids.length) return "";
+  var ts = {};
+  kids.forEach(function(m){ ts[String(m.teacher_name || "未分配").trim() || "未分配"] = 1; });
+  return " · 不住宿 " + kids.length + " 人（" + Object.keys(ts).length + " 位生活老师，分开统计）";
 }
 
 function paintArrivals(){
   var all = tally(DB.members);
-  if($("sArr")) $("sArr").textContent = all.arrived;
-  if($("sArrLbl")) $("sArrLbl").textContent = "已到达 · 已录公安网 " + all.police;
-  if($("sPend")) $("sPend").textContent = all.pending;
-  if($("sOver")) $("sOver").textContent = all.over;
-  if($("sRate")) $("sRate").textContent = all.rate + "%";
+  if($("sPol")) $("sPol").textContent = all.police;
+  if($("sNoPol")) $("sNoPol").textContent = all.nopolice;
+  if($("sNot")) $("sNot").textContent = all.pending + all.none;
   if($("arNote")) $("arNote").textContent = ARR.err ? ("报到数据读不出来：" + ARR.err) : arrivePhaseText();
 
   paintEta();
@@ -727,7 +750,7 @@ function paintLeaders(){
   if(!box) return;
   var list = allLeaders();
   var notDone = list.filter(function(g){ return g.left > 0; }).length;
-  var roomTotal = list.reduce(function(n, g){ return n + g.roomList.length; }, 0);
+  var roomTotal = list.reduce(function(n, g){ return n + g.roomList.filter(function(r){ return !r.ns; }).length; }, 0);
 
   if($("pLeadSub")){
     $("pLeadSub").textContent = list.length + " 位队长 / " + roomTotal + " 间房" +
@@ -744,7 +767,7 @@ function paintLeaders(){
 
     html += '<tr class="grp" data-lead="' + esc(g.name) + '"><td colspan="3">' +
       '<span class="gname">' + esc(g.name) + "</span>" +
-      '<span class="lmeta">' + g.roomList.length + " 间房 · " + esc(gRooms) + "</span></td>" +
+      '<span class="lmeta">' + gRoomMeta(g.roomList) + " · " + esc(gRooms) + "</span></td>" +
       '<td class="num">' + g.s.arrived + " / " + g.s.total + "</td>" +
       '<td><span class="pill ' + gp.cls + '">' + gp.txt + "</span></td>" +
       '<td><span class="mini' + (pct === 100 ? " full" : "") + '"><i style="width:' + pct + '%"></i></span>' +
@@ -765,6 +788,13 @@ function paintLeaders(){
     });
   });
   box.innerHTML = html + "</tbody></table></div>";
+}
+
+/* 队长名下房间数：真房间按「间房」数，不住宿按「组」数（每组对应一位生活老师） */
+function gRoomMeta(roomList){
+  var realN = 0, nsN = 0;
+  (roomList || []).forEach(function(r){ if(r.ns) nsN++; else realN++; });
+  return (realN ? realN + " 间房" : "") + (nsN ? (realN ? " + " : "") + nsN + " 组不住宿" : "") || "0 间房";
 }
 
 /* ---------- 按老师 ---------- */
@@ -931,11 +961,10 @@ function adKidWide(m){
 }
 
 function adStatHtml(s){
-  return '<div class="astat">' +
-    '<div class="ac ok"><b>' + s.arrived + "</b><i>已到</i></div>" +
-    '<div class="ac warn"><b>' + s.pending + "</b><i>未到</i></div>" +
-    '<div class="ac none"><b>' + s.none + "</b><i>未登记</i></div>" +
-    '<div class="ac bad"><b>' + s.over + "</b><i>超时</i></div>" +
+  return '<div class="astat three">' +
+    '<div class="ac ok"><b>' + s.police + "</b><i>已到达并录公安网</i></div>" +
+    '<div class="ac b"><b>' + s.nopolice + "</b><i>已到达未录公安网</i></div>" +
+    '<div class="ac warn"><b>' + (s.pending + s.none) + "</b><i>未到</i></div>" +
     "</div>";
 }
 
@@ -961,6 +990,9 @@ function adStatKids(which){
     else if(which === "pending"){ if(a && a.status === "pending") out.push({ m: m, a: a }); }
     else if(which === "over"){ if(a && etaOverdue(a)) out.push({ m: m, a: a }); }
     else if(which === "none"){ if(!a) out.push({ m: m, a: a }); }
+    else if(which === "arrived_police"){ if(a && a.status === "arrived" && arrIsPolice(a)) out.push({ m: m, a: a }); }
+    else if(which === "arrived_nopolice"){ if(a && a.status === "arrived" && !arrIsPolice(a)) out.push({ m: m, a: a }); }
+    else if(which === "notarrived"){ if(!a || a.status !== "arrived") out.push({ m: m, a: a }); }
   });
   out.sort(function(x, y){
     var tx = x.a && x.a.etaDate ? x.a.etaDate + (x.a.etaTime || "99:99") : "9999";
@@ -994,6 +1026,9 @@ function adRateHtml(){
 
 var STAT_META = {
   arrived: { t: "已到达", s: "这些人已经到了（含已录公安网与未录公安网），时间是首次登记的钟点" },
+  arrived_police: { t: "已到达并录公安网", s: "已经到达并且已经录入公安网的孩子（状态已锁定，不能再改）" },
+  arrived_nopolice: { t: "已到达未录公安网", s: "已经到达但还没录公安网的孩子（之后还可以改成「已到达并录公安网」）" },
+  notarrived: { t: "未到", s: "还没到达的孩子：已登记预计时间还没到的 + 生活老师还没登记的" },
   pending: { t: "未到达", s: "已登记预计到达时间、还没到的人（含超时的）" },
   over:    { t: "过了预计时间还没到", s: "按自己填的预计时间算，过了点还没点「已到」" },
   none:    { t: "还没人登记", s: "老师还没给这些孩子登记到达情况" },
@@ -1002,7 +1037,7 @@ var STAT_META = {
 
 function adRoomHtml(no){
   var r = roomByNo(no);
-  if(!r) return '<div class="empty">没找到 ' + esc(roomLabel(no)) + "</div>";
+  if(!r) return '<div class="empty">没找到 ' + esc(isNsRoomKey(no) ? NOSTAY : roomLabel(no)) + "</div>";
   var cnt = {};
   r.kids.forEach(function(m){
     var L = String(m.leader_name || "").trim();
@@ -1026,9 +1061,10 @@ function adGroupHtml(kind, name){
   var all = [];
   rooms.forEach(function(r){ all = all.concat(r.kids); });
   var s = tally(all);
+  var metaRooms = gRoomMeta(rooms);
 
   var html = adStatHtml(s) +
-    '<p class="ameta">' + rooms.length + " 间房 · " + s.total + " 人 · 已到 " + s.arrived +
+    '<p class="ameta">' + metaRooms + " · " + s.total + " 人 · 已到 " + s.arrived +
       " · 还差 " + (s.pending + s.none) + " 人" +
       (kind === "teacher" ? " · 队长 " + esc(rooms.map(function(r){ return r.leader; })
         .filter(function(v, i, a){ return a.indexOf(v) === i; }).join("、") || "—") : "") +
@@ -1036,9 +1072,11 @@ function adGroupHtml(kind, name){
 
   rooms.forEach(function(r){
     var rp = leadPill(r.s);
+    /* 生活老师自己的明细里，「不住宿（我自己）」就直接写「不住宿」；队长 / 房间明细里带上老师名区分 */
+    var rlbl = (r.ns && kind === "teacher") ? NOSTAY : r.label;
     html += '<div class="aroom">' +
-      '<div class="arh" data-room="' + esc(r.no) + '"><b>' + esc(r.label) + "</b>" +
-        (kind === "leader" ? '<span class="lmeta">生活老师 ' + esc(r.teacher || "—") + "</span>" : "") +
+      '<div class="arh" data-room="' + esc(r.no) + '"><b>' + esc(rlbl) + "</b>" +
+        (kind === "leader" && !r.ns ? '<span class="lmeta">生活老师 ' + esc(r.teacher || "—") + "</span>" : "") +
         '<span class="sp"></span>' +
         '<span class="pill ' + rp.cls + '">' + rp.txt + "</span>" +
         '<span class="acnt">' + r.s.arrived + " / " + r.s.total + "</span></div>" +
@@ -1057,7 +1095,7 @@ function paintADetail(){
   var title = "", sub = "", body = "";
   if(top.kind === "room"){
     var r = roomByNo(top.no);
-    title = r ? roomNameF(r.no, r.house) : roomLabel(top.no);
+    title = r ? (r.ns ? r.label : roomNameF(r.no, r.house)) : (isNsRoomKey(top.no) ? NOSTAY : roomLabel(top.no));
     sub = r ? r.kids.length + " 人" : "";
     body = adRoomHtml(top.no);
   }else if(top.kind === "teacher"){
@@ -1087,6 +1125,10 @@ function paintADetail(){
       if(top.which === "arrived"){
         var pn = list.filter(function(x){ return arrIsPolice(x.a); }).length;
         note = "共 " + list.length + " 人 · 已录公安网 " + pn + " · 未录公安网 " + (list.length - pn) + " · 点一行可以进到这间房";
+      }
+      if(top.which === "notarrived"){
+        var nn = list.filter(function(x){ return !x.a; }).length;
+        note = "共 " + list.length + " 人 · 未登记 " + nn + " · 已登记未到 " + (list.length - nn) + " · 点一行可以进到这间房";
       }
       body = adListHtml(list, note);
     }

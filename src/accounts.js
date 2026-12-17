@@ -90,6 +90,10 @@ async function savePerms(id, keys){
   if(keys && keys.length){
     await insertRows("fy_perms", keys.map(function(k){ return { account_id: id, perm_key: k }; }));
   }
+  /* 落库后回读核对：接口报错但 SDK 不抛异常时，不能给管理员一个假的「已保存」 */
+  var got = (await sel("fy_perms", "account_id", id)).map(function(r){ return r.perm_key; }).sort();
+  var want = (keys || []).slice().sort();
+  if(got.join(",") !== want.join(",")) throw new Error("权限没保存上（数据接口返回不完整），请刷新页面后重试");
 }
 
 /* ---------- 权限勾选框 ---------- */
@@ -285,8 +289,10 @@ function openAccountForm(acc){
   });
 
   // 角色切换：手机端（队长 / 生活老师）才显示绑定，绑定名单也跟着换
+  // 注意：打开弹窗时也要跑一次做显隐，但不能把已绑定的队长/老师冲掉（否则保存权限时会把人绑错队）
   var sel = $("fRole");
-  if(sel) sel.onchange = function(){
+  function applyRole(initial){
+    if(!sel) return;
     var r = sel.value;
     var phone = (r === "leader" || r === "teacher");
     var w = $("fBindWrap");
@@ -296,7 +302,13 @@ function openAccountForm(acc){
       lab.textContent = r === "teacher"
         ? "绑定名单里的生活老师（决定能登记哪些孩子）"
         : "绑定名单里的队长（决定能查哪些孩子）";
-      fb.innerHTML = bindOptions(r, "");
+      var want = "";
+      if(initial){
+        // 打开已有账号：保留原来的绑定；原绑定在新角色名单里找不到时才退回第一项
+        var st = r === "teacher" ? teacherStat() : leaderStat();
+        want = (bind && st.order.indexOf(bind) >= 0) ? bind : (acc ? "" : "");
+      }
+      fb.innerHTML = bindOptions(r, want);
     }
     var pw = $("fPermWrap");
     if(pw) pw.style.display = r === "teacher" ? "none" : "";
@@ -306,7 +318,9 @@ function openAccountForm(acc){
       if(idIn && !idIn.value && first) idIn.value = first;
       if(nm && !nm.value && first) nm.value = first;
     }
-  };
+  }
+  if(sel) sel.onchange = function(){ applyRole(false); };
+  applyRole(true);
   // 选队长 / 老师时自动带出登录名
   var fb2 = $("fBind");
   if(fb2 && isNew) fb2.onchange = function(){
@@ -314,7 +328,6 @@ function openAccountForm(acc){
     if(idIn && !idIn.disabled) idIn.value = fb2.value;
     if(nm) nm.value = fb2.value;
   };
-  if(sel) sel.onchange();
 }
 
 async function createAccount(btn){
@@ -522,6 +535,7 @@ var AUD_ACT = {
   "leave.plan": "填写返程方式",
   "pickup.save": "填写来程方式",
   "leave.mark": "登记离营",
+  "leave.clear": "清空离营状态",
   "wage.save": "保存工资表",
   "room.assign": "校准房号",
   "transfer.manage": "登记换房",
@@ -559,7 +573,7 @@ var AUD_ACT = {
 function auditLabel(a){ return AUD_ACT[a] || a || "—"; }
 function auditSrc(r){
   var a = String(r.action || "");
-  if(a.indexOf("ld.") === 0 || a === "arrive.set" || a === "arrive.clear") return "leader";
+  if(a.indexOf("ld.") === 0 || a === "arrive.set" || a === "arrive.clear" || a === "leave.clear") return "leader";
   if(a === "login"){
     var av = r.after_val || {};
     return (av.where === "手机端" || av.role === "leader") ? "leader" : "admin";
@@ -610,6 +624,11 @@ function auditBrief(r){
   if(act === "pickup.save") return "来程方式 " + (a.plan_modeName || a.plan_mode || "") +
     (a.plan_time ? " · " + a.plan_time : "") + (a.plan_other ? "：" + a.plan_other : "");
   if(act === "leave.mark") return "记为已离营" + (a.by ? " · 登记人 " + a.by : "");
+  if(act === "leave.clear"){
+    var wasLeft = b.left_at ? "（原离营时间 " + (typeof lvMDHM === "function" ? lvMDHM(b.left_at) : b.left_at) +
+      (b.by ? " · 登记人 " + b.by : "") + "）" : "";
+    return "清空离营状态，回到未离营" + wasLeft;
+  }
   if(act === "wage.save") return "保存工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人 × " + (a.days || 0) + " 天 / " + (a.rows || 0) + " 格）";
   if(act === "transfer.manage" || act === "transfer.create")
     return (b.room || "—") + " → " + (a.room || "—") + " · 老师 " + (b.teacher || "—") + " → " + (a.teacher || "—") +
