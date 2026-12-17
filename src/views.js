@@ -84,14 +84,14 @@ var NAV = [
     { k: "accounts", t: "账号与权限",  perm: "account.manage" },
     { k: "statuses", t: "状态与提示词", perm: "status.manage" },
     { k: "switches", t: "开关控制",    perm: "live.manage" },
+    { k: "wages",    t: "工资查询",    perm: "wage.manage" },
     { k: "export",   t: "导出表格",    perm: "export.data" }
   ] },
   { g: "mentor", t: "导师类", items: [
     { k: "mentor_rooms",  t: "导师房间查询" },
     { k: "arrivals",      t: "报到登记",     perm: "arrive.view" },
-    { k: "mentor_leave",  t: "离营登记",     soon: "离营当天按导师 / 房间登记孩子离营。" },
-    { k: "mentor_salary", t: "工资查询",     soon: "查看各导师本期的带营补贴与结算明细。" },
-    { k: "mentor_return", t: "返程方式",     soon: "登记孩子的返程方式与车次 / 航班信息。" }
+    { k: "mentor_leave",  t: "离营登记" },
+    { k: "mentor_return", t: "返程方式" }
   ] },
   { g: "leader", t: "队长类", items: [] },
   { g: "room", t: "房间类", items: [
@@ -396,7 +396,8 @@ function renderTab(){
     rooms: viewRooms, members: viewMembers,
     progress: viewProgress, transfer: viewTransfer, accounts: viewAccounts, statuses: viewStatuses,
     switches: viewSwitches, export: viewExport, audit: viewAudit,
-    mentor_rooms: viewMentorRooms, mentor_leave: viewFrame, mentor_salary: viewFrame, mentor_return: viewFrame
+    mentor_rooms: viewMentorRooms, mentor_leave: viewLeaveAdmin, mentor_return: viewReturnAdmin,
+    wages: viewWageAdmin
   }[curTab] || viewOverview;
   if(curTab === "mentor_rooms") TQ.draft = null;
   box.innerHTML = (PERIOD.ro ? roBar() : "") + fn();

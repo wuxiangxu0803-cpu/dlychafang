@@ -163,12 +163,13 @@ function teacherBoot(){
   startTPoll();
 }
 
-/* 生活老师端两个页签：报到登记 / 房间查询（只读） */
+/* 生活老师端五个页签：报到登记 / 房间查询 / 返程方式 / 离营登记 / 工资查询 */
 var T_TAB_KEY = "fy_teacher_tab";
+var T_TABS = ["arrive", "rooms", "return", "leave", "wage"];
 function tTabPick(){
   var t = "";
   try{ t = sessionStorage.getItem(T_TAB_KEY) || ""; }catch(e){}
-  return t === "rooms" ? "rooms" : "arrive";
+  return T_TABS.indexOf(t) >= 0 ? t : "arrive";
 }
 function paintTSeg(){
   var seg = $("tSeg");
@@ -178,7 +179,7 @@ function paintTSeg(){
     });
   }
   var v = $("vTeacher");
-  if(v) v.classList.toggle("tq-mode", T.tab === "rooms");
+  if(v) v.classList.toggle("tq-mode", T.tab !== "arrive");
 }
 function wireTSeg(){
   var seg = $("tSeg");
@@ -197,7 +198,23 @@ function wireTSeg(){
     renderTeacher();
     window.scrollTo(0, 0);
     if(k === "rooms") tRoomReload();
+    else if(k === "return" || k === "leave" || k === "wage") tTabReload(k);
   };
+}
+/* 非「报到」页签：拉最新名单与当前页数据（换房后自动增减；管理员改完也能及时看到） */
+function tTabReload(kind){
+  return livePull(true).then(function(){ return loadData(); }).then(function(){
+    var bind = T.bind || (auth.me ? String(auth.me.bind_key || auth.me.name || "").trim() : "");
+    T.bind = bind;
+    T.kids = DB.members.filter(function(m){ return String(m.teacher_name || "").trim() === bind; });
+    T.rooms = roomsOfTeacher(bind);
+    if(kind === "wage") return lvLoadWages(true);
+    if(kind === "rooms") return null;
+    return lvLoadDeps(true);
+  }).then(function(){
+    if(T.tab === kind) renderTeacher();
+    return true;
+  }).catch(function(){ return false; });
 }
 /* 房间查询：重新拉名单与字段配置（换房后自动增减、后台改完字段也立刻可见） */
 function tRoomReload(){
@@ -235,17 +252,9 @@ function tPollNext(){
     tPollTimer = null;
     if(!auth.me || auth.role !== "teacher") return;
     if(document.hidden || T.sel){ tPollNext(); return; }
-    if(T.tab === "rooms"){
-      /* 房间查询：不受报到日与报到开关限制，按生活老师端刷新间隔同步名单与字段 */
-      livePull(true).then(function(){ return loadData(); }).then(function(){
-        if(T.tab === "rooms"){
-          var bind = T.bind || String(auth.me.bind_key || auth.me.name || "").trim();
-          T.kids = DB.members.filter(function(m){ return String(m.teacher_name || "").trim() === bind; });
-          T.rooms = roomsOfTeacher(bind);
-          renderTeacher();
-        }
-        tPollNext();
-      }).catch(function(){ tPollNext(); });
+    if(T.tab !== "arrive"){
+      /* 非报到页签（房间查询 / 返程方式 / 离营登记 / 工资查询）：不受报到日与报到开关限制，按生活老师端刷新间隔同步 */
+      tTabReload(T.tab).then(function(){ tPollNext(); });
       return;
     }
     if(arrivePhase() !== "day"){ tPollNext(); return; }
@@ -316,6 +325,9 @@ function renderTeacher(){
   var box = $("tBody");
   if(!box) return;
   if(T.tab === "rooms") return renderTeacherRooms();
+  if(T.tab === "return") return renderTeacherReturn();
+  if(T.tab === "leave") return renderTeacherLeave();
+  if(T.tab === "wage") return renderTeacherWage();
   paintTStats();
   if(!T.kids.length){
     box.innerHTML = '<div class="lpad"><div class="card"><h3>名单里没有你名下的孩子</h3>' +

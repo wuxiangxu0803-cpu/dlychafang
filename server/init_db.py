@@ -77,6 +77,21 @@ CREATE TABLE IF NOT EXISTS fy_switches (
 CREATE TABLE IF NOT EXISTS fy_room_kinds (
   id TEXT PRIMARY KEY, name TEXT, tone TEXT, sort INTEGER, active INTEGER, updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS fy_departures (
+  id TEXT PRIMARY KEY, period_id TEXT, member_id TEXT, member_name TEXT,
+  room_no TEXT, teacher_name TEXT,
+  plan_date TEXT, plan_time TEXT, plan_mode TEXT, plan_other TEXT,
+  plan_by TEXT, plan_at TEXT,
+  left_at TEXT, left_by TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS fy_wages (
+  id TEXT PRIMARY KEY, period_id TEXT, staff_key TEXT, staff_name TEXT,
+  role TEXT, phone TEXT, day TEXT, day_amt TEXT, night_amt TEXT,
+  updated_at TEXT, updated_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_departures_period ON fy_departures(period_id);
+CREATE INDEX IF NOT EXISTS idx_departures_member ON fy_departures(member_id);
+CREATE INDEX IF NOT EXISTS idx_wages_period ON fy_wages(period_id);
 CREATE INDEX IF NOT EXISTS idx_rooms_period ON fy_rooms(period_id);
 CREATE INDEX IF NOT EXISTS idx_members_period ON fy_members(period_id);
 CREATE INDEX IF NOT EXISTS idx_stays_period ON fy_stays(period_id);
@@ -95,6 +110,7 @@ ORDER = [
     "fy_periods", "fy_rooms", "fy_members", "fy_stays", "fy_checks",
     "fy_room_issues", "fy_transfers", "fy_accounts", "fy_perms", "fy_audit",
     "fy_arrivals", "fy_statuses", "fy_status_notes", "fy_switches", "fy_room_kinds",
+    "fy_departures", "fy_wages",
 ]
 
 

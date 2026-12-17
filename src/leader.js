@@ -76,9 +76,9 @@ function leaderBoot(){
 function ldTabPick(){
   var t = "";
   try{ t = sessionStorage.getItem(LD_TAB_KEY) || ""; }catch(e){}
-  var mh = String(location.hash || "").match(/tab=(check|arrive)/);
+  var mh = String(location.hash || "").match(/tab=(check|arrive|wage)/);
   if(mh) t = mh[1];
-  return t === "arrive" ? "arrive" : "check";
+  return t === "arrive" ? "arrive" : (t === "wage" ? "wage" : "check");
 }
 function paintLdSeg(){
   var seg = $("ldSeg");
@@ -86,6 +86,8 @@ function paintLdSeg(){
   Array.prototype.forEach.call(seg.children, function(b){
     if(b && b.classList) b.classList.toggle("on", b.getAttribute("data-tab") === LD.tab);
   });
+  var v = $("vLeader");
+  if(v) v.classList.toggle("lw-mode", LD.tab === "wage");
 }
 function wireLdSeg(){
   var seg = $("ldSeg");
@@ -102,6 +104,7 @@ function wireLdSeg(){
     paintLdSeg();
     renderLeader();
     window.scrollTo(0, 0);
+    if(k === "wage" && typeof lvLoadWages === "function") lvLoadWages(true).then(function(){ if(LD.tab === "wage") renderLeader(); }).catch(function(){});
   };
 }
 
@@ -343,6 +346,7 @@ function renderLeader(){
   if(!LD.ready){ leaderBoot(); return; }
   if(!LD.rooms.length) return renderLeaderEmpty();
   if(LD.tab === "arrive") return renderLeadArrive();
+  if(LD.tab === "wage") return renderLeadWage();
 
   var p = ldProgress();
   if($("ldCnt")) $("ldCnt").textContent = "已查 " + p.done + " / " + p.total + (p.bad ? " · 异常 " + p.bad : "");
