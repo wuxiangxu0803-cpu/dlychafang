@@ -72,13 +72,13 @@ function leaderBoot(){
   startPoll();
 }
 
-/* 顶部五个按钮（迭代 46）：查房 / 报到 / 来程 / 返程 / 工资。上次停在哪个，下次进来还是哪个 */
+/* 顶部六个按钮（迭代 48）：查房 / 来程 / 报到 / 返程 / 离营 / 工资。上次停在哪个，下次进来还是哪个 */
 function ldTabPick(){
   var t = "";
   try{ t = sessionStorage.getItem(LD_TAB_KEY) || ""; }catch(e){}
-  var mh = String(location.hash || "").match(/tab=(check|arrive|pickup|return|wage)/);
+  var mh = String(location.hash || "").match(/tab=(check|pickup|arrive|return|leave|wage)/);
   if(mh) t = mh[1];
-  return ["arrive", "pickup", "return", "wage"].indexOf(t) >= 0 ? t : "check";
+  return ["pickup", "arrive", "return", "leave", "wage"].indexOf(t) >= 0 ? t : "check";
 }
 function paintLdSeg(){
   var seg = $("ldSeg");
@@ -106,7 +106,7 @@ function wireLdSeg(){
     window.scrollTo(0, 0);
     if(k === "wage" && typeof lvLoadWages === "function") lvLoadWages(true).then(function(){ if(LD.tab === "wage") renderLeader(); }).catch(function(){});
     else if(k === "pickup" && typeof lvLoadPicks === "function") lvLoadPicks(true).then(function(){ if(LD.tab === "pickup") renderLeader(); }).catch(function(){});
-    else if(k === "return" && typeof lvLoadDeps === "function") lvLoadDeps(true).then(function(){ if(LD.tab === "return") renderLeader(); }).catch(function(){});
+    else if((k === "return" || k === "leave") && typeof lvLoadDeps === "function") lvLoadDeps(true).then(function(){ if(LD.tab === k) renderLeader(); }).catch(function(){});
     else if(k === "arrive" && typeof loadArrivals === "function") loadArrivals().then(function(){ if(LD.tab === "arrive") renderLeader(); }).catch(function(){});
   };
 }
@@ -222,10 +222,10 @@ async function ldRefresh(first){
     LD.syncTxt = "已同步 " + hhmm(new Date().toISOString()) + (moved ? " · 名单有变" : "");
     if(LD.pending.length) await flushPending();
   }
-  /* 报到状态（后台/老师改完要及时看到）；来程 / 返程页签顺手刷新各自数据 */
+  /* 报到状态（后台/老师改完要及时看到）；来程 / 返程 / 离营页签顺手刷新各自数据 */
   try{ await loadArrivals(); }catch(e){}
   if(LD.tab === "pickup" && typeof lvLoadPicks === "function"){ try{ await lvLoadPicks(true); }catch(e){} }
-  if(LD.tab === "return" && typeof lvLoadDeps === "function"){ try{ await lvLoadDeps(true); }catch(e){} }
+  if((LD.tab === "return" || LD.tab === "leave") && typeof lvLoadDeps === "function"){ try{ await lvLoadDeps(true); }catch(e){} }
   renderLeader();
 }
 
@@ -355,6 +355,7 @@ function renderLeader(){
   if(LD.tab === "arrive") return renderLeadArrive();
   if(LD.tab === "pickup") return renderLeadPickup();
   if(LD.tab === "return") return renderLeadReturn();
+  if(LD.tab === "leave") return renderLeadLeave();
   if(LD.tab === "wage") return renderLeadWage();
 
   var p = ldProgress();
@@ -439,7 +440,65 @@ function renderLeader(){
 }
 
 /* ============================================================
-   报到 tab —— 只看 + 可清空点错的
+   通用：队长端「点统计看名单」的弹层（迭代 48）
+   名单固定三列：房号、营员姓名、生活老师姓名
+   ============================================================ */
+function ldSortKids(list){
+  return (list || []).slice().sort(function(a, b){
+    var c = cmpRoom({ no: String(a.room_no || "未分房"), house: a.house || "" },
+                    { no: String(b.room_no || "未分房"), house: b.house || "" });
+    if(c) return c;
+    var ta = String(a.teacher_name || ""), tb = String(b.teacher_name || "");
+    if(ta !== tb) return ta.localeCompare(tb, "zh-Hans-CN");
+    return (a.seq || 0) - (b.seq || 0);
+  });
+}
+function ldKidsSheet(title, sub, kids){
+  var box = $("sheet");
+  if(!box) return;
+  var rows = (kids || []).map(function(m){
+    return "<tr><td>" + esc(roomDisplay(m.room_no, m.house)) + "</td><td><b>" + esc(m.name) + "</b></td><td>" +
+      esc(m.teacher_name || "—") + "</td></tr>";
+  }).join("");
+  var body = rows
+    ? '<div class="tblwrap lksheet" style="border:0"><table><thead><tr><th>房号</th><th>营员姓名</th><th>生活老师姓名</th></tr></thead><tbody>' +
+      rows + "</tbody></table></div>"
+    : '<div class="empty" style="padding:22px 8px"><b>这一类现在 0 人</b></div>';
+  box.innerHTML = '<div class="sheetbox"><div class="shhead"><div><b>' + esc(title) + "</b>" +
+    (sub ? '<em class="shsub">' + esc(sub) + "</em>" : "") + "</div>" +
+    '<button class="lk" id="shClose">关闭</button></div>' + body +
+    '<div class="mfoot"><button class="btn" id="shCancel">关闭</button></div></div>';
+  box.classList.remove("hidden");
+  box.onclick = function(e){ if(e.target === box) closeSheet(); };
+  if($("shClose")) $("shClose").onclick = closeSheet;
+  if($("shCancel")) $("shCancel").onclick = closeSheet;
+}
+/* 队长端分组（报到 / 离营用）：普通房间沿用 LD.rooms 的顺序；
+   不住宿的孩子按生活老师拆开（不合并成「走读 · 不住宿」一个组），标题「不住宿（生活老师）」 */
+function ldKidGroups(){
+  var out = [];
+  LD.rooms.forEach(function(r){
+    if(isNoStayRoom(r.no) || isNsRoomKey(r.no)) return;
+    var t = modeOf(r.kids, "teacher_name") || "—";
+    out.push({ title: roomName(r.no, r.house) || r.no, teacher: t, kids: r.kids });
+  });
+  var map = {}, order = [];
+  LD.kids.forEach(function(m){
+    if(!(isNoStay(m) || isNoStayRoom(String(m.room_no || "")))) return;
+    var tn = String(m.teacher_name || "未分配").trim() || "未分配";
+    if(!map[tn]){ map[tn] = { title: NOSTAY + "（" + tn + "）", teacher: tn, kids: [] }; order.push(tn); }
+    map[tn].kids.push(m);
+  });
+  order.sort(function(a, b){ return String(a).localeCompare(String(b), "zh-Hans-CN"); });
+  order.forEach(function(tn){
+    map[tn].kids.sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
+    out.push(map[tn]);
+  });
+  return out;
+}
+
+/* ============================================================
+   报到 tab —— 只看 + 可清空点错的（迭代 48：顶部三个统计分类，都能点开看名单；这一页不显示识别码）
    队长看自己负责的每间房：生活老师是谁、哪些孩子到了（已录 / 未录公安网）、没到的预计几点。
    登记是生活老师做的，队长不能改；但老师点错了，队长可以点「清空」退回「未登记」。
    ============================================================ */
@@ -448,10 +507,9 @@ function renderLeadArrive(){
   if(!box) return;
 
   var s = tally(LD.kids);
+  var notArr = s.pending + s.none;
   if($("ldCnt")){
-    $("ldCnt").textContent = "已到 " + s.arrived + " / " + s.total +
-      (s.arrived ? " · 已录公安网 " + s.police : "") +
-      (s.pending ? " · 未到 " + s.pending : "") + (s.none ? " · 没登记 " + s.none : "");
+    $("ldCnt").textContent = "已到已登记 " + s.police + " · 已到未登记 " + s.nopolice + " · 未到 " + notArr;
   }
   if($("ldBar")){
     $("ldBar").style.width = s.rate + "%";
@@ -479,21 +537,24 @@ function renderLeadArrive(){
   }else if(s.arrived === s.total){
     html += '<div class="lprev" style="background:var(--ok-soft);border-color:#CBE8DC">' +
       '<span class="tag ok">全到齐</span><span class="sub" style="color:var(--ok)">你这 ' +
-      s.total + " 个孩子都登记到了（已录公安网 " + s.police + " 人）</span></div>";
+      s.total + " 个孩子都登记到了（已到已登记 " + s.police + " 人）</span></div>";
   }else{
-    html += '<div class="lprev"><span class="tag warn">还差 ' + (s.pending + s.none) + " 人</span>" +
-      '<span class="sub">已到 ' + s.arrived + (s.arrived ? "（已录公安网 " + s.police + "）" : "") +
-      " · 未到 " + s.pending + (s.over ? "（超时 " + s.over + "）" : "") +
-      (s.none ? " · 没登记 " + s.none : "") + "，催生活老师登记</span></div>";
+    html += '<div class="lprev"><span class="tag warn">还差 ' + notArr + " 人</span>" +
+      '<span class="sub">已到 ' + s.arrived + (s.arrived ? "（已登记 " + s.police + " · 未登记 " + s.nopolice + "）" : "") +
+      " · 未到 " + notArr + (s.over ? "（超时 " + s.over + "）" : "") +
+      (s.none ? "（其中没登记 " + s.none + "）" : "") + "，催生活老师登记</span></div>";
   }
+  html += lvStatHtml([
+    { label: "已到已登记", value: s.police, tone: "ok", attr: 'data-ldak="police"' },
+    { label: "已到未登记", value: s.nopolice, tone: (s.nopolice ? "warn" : ""), attr: 'data-ldak="nopolice"' },
+    { label: "未到", value: notArr, tone: (notArr ? "warn" : ""), attr: 'data-ldak="notarrived"' }
+  ]) + '<p class="ameta" style="margin:8px 0 2px;color:var(--sub);font-size:12px">点上面任一格看名单（房号、营员姓名、生活老师姓名）</p>';
 
-  LD.rooms.forEach(function(r){
+  ldKidGroups().forEach(function(r){
     var t = tally(r.kids);
-    var meta = roomByNo(r.no);
-    var isNS = isNoStayRoom(r.no);
     html += '<div class="lroom">' +
-      '<div class="lrh"><b>' + esc(isNS ? NOSTAY : roomName(r.no, r.house)) + "</b>" +
-        '<span class="sub">' + (isNS ? "走读 · 不占房间" : "生活老师 " + esc((meta && meta.teacher) || "—")) + "</span>" +
+      '<div class="lrh"><b>' + esc(r.title) + "</b>" +
+        '<span class="sub">生活老师 ' + esc(r.teacher || "—") + "</span>" +
         '<span class="sub" style="margin-left:auto">' + t.arrived + "/" + t.total + "</span>" +
       "</div>";
     r.kids.forEach(function(m){ html += ldArriveRow(m); });
@@ -505,14 +566,25 @@ function renderLeadArrive(){
 
   box.onclick = function(e){
     var t = e.target;
-    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-clr") || t.getAttribute("data-kid")))) t = t.parentNode;
+    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-clr") || t.getAttribute("data-kid") || t.getAttribute("data-ldak")))) t = t.parentNode;
     if(!t || t === box) return;
     var clr = t.getAttribute("data-clr");
     if(clr) return ldAskClear(clr, t);
+    var ak = t.getAttribute("data-ldak");
+    if(ak) return openLeadArriveList(ak);
     if(t.getAttribute("data-kid")) toast("报到状态只有生活老师能改；点错的可以点右边的「清空」", "");
   };
 }
-
+function openLeadArriveList(kind){
+  var list = LD.kids.filter(function(m){
+    var a = DB.arrivals[m.id] || null;
+    if(kind === "police") return !!(a && a.status === "arrived" && arrIsPolice(a));
+    if(kind === "nopolice") return !!(a && a.status === "arrived" && !arrIsPolice(a));
+    return !a || a.status !== "arrived";
+  });
+  var title = kind === "police" ? "已到已登记" : (kind === "nopolice" ? "已到未登记" : "未到");
+  ldKidsSheet(title, list.length + " 人", ldSortKids(list));
+}
 function ldArriveRow(m){
   var a = DB.arrivals[m.id] || null;
   var cls = "";
@@ -537,9 +609,9 @@ function ldArriveRow(m){
       (etaOverdue(a) ? "超时未到" : "未到") + "</span>";
   }
 
+  /* 迭代 48：队长端报到页不显示识别码（m.code），只留姓名 + 状态 / 说明 */
   return '<div class="lkid ro' + cls + '" data-kid="' + esc(m.id) + '">' +
     '<span class="nm">' + esc(m.name) + "</span>" +
-    '<span class="meta">' + esc(m.code || pad3(m.seq)) + "</span>" +
     (bits.length ? '<span class="rsub">' + esc(bits.join(" · ")) + "</span>" : "") +
     badge +
     (a ? '<button type="button" class="ldclr" data-clr="' + esc(m.id) + '">清空</button>' : "") +

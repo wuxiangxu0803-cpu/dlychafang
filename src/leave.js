@@ -408,7 +408,7 @@ function renderTeacherLeave(){
     }
     html += "</div>";
   });
-  html += '<p class="hint" style="text-align:center;margin:14px 12px 0">点了「已离营」后按钮会消失，变成离营时间，不能再改回；点错了找管理员。</p>';
+  html += '<p class="hint" style="text-align:center;margin:14px 12px 0">点了「已离营」后按钮会消失，变成离营时间，不能再改回；点错了找队长（有「清空离营」权限的）或管理员清空。</p>';
   box.innerHTML = html;
 
   if(!box.__lvlg){
@@ -674,7 +674,9 @@ function renderLeadWage(){
 }
 
 /* ============================================================
-   队长端 · 来程 / 返程（只读：本队孩子填写内容 + 按方式统计 + 未填人数）
+   队长端 · 来程 / 返程 / 离营（只读 + 离营可清空）
+   迭代 48：来程、返程页面上所有统计（本队营员 / 已填 / 未填 / 每种方式）都能点开看明细
+   （明细统一为：房号、营员姓名、生活老师姓名）；离营页只读 + 有「清空离营」权限的人可清空
    ============================================================ */
 function renderLeadPickup(){
   var box = $("ldBody");
@@ -695,12 +697,12 @@ function renderLeadPickup(){
   if($("ldSync")) $("ldSync").textContent = "本队 " + kids.length + " 人 · 未填写 " + (kids.length - done) + " 人 · 每 " + refreshSec("rt_leader") + " 秒自动刷新";
   var html = '<p class="lday">' + esc(LD.day) + " · 来程登记（只读）· 你队的孩子怎么来营</p>" +
     lvStatHtml([
-      { label: "本队营员", value: kids.length },
-      { label: "已填写", value: done, tone: "ok" },
-      { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "" }
+      { label: "本队营员", value: kids.length, attr: 'data-lpk="all"' },
+      { label: "已填写", value: done, tone: "ok", attr: 'data-lpk="done"' },
+      { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "", attr: 'data-lpk="none"' }
     ]) +
-    '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按来程方式统计（只算已填写的 ' + done + " 人）</p>" +
-    lvModeStatsHtml(LV_PICK_MODES, cnt, lvPickModeName);
+    '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按来程方式统计（只算已填写的 ' + done + " 人）· 点任一格看名单</p>" +
+    lvModeStatsHtml(LV_PICK_MODES, cnt, lvPickModeName, "data-lpm");
   kids.forEach(function(m){
     var d = lvPick(m.id) || {};
     var filled = lvPickFilled(d);
@@ -715,7 +717,30 @@ function renderLeadPickup(){
   });
   html += '<p class="hint" style="text-align:center;margin:14px 12px 0">队长只看不改；来程由生活老师在手机上填写。</p>';
   box.innerHTML = html;
-  box.onclick = null;
+  box.onclick = function(e){
+    var t = e.target;
+    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-lpk") || t.getAttribute("data-lpm")))) t = t.parentNode;
+    if(!t || t === box) return;
+    var k = t.getAttribute("data-lpk");
+    if(k){
+      var list = kids.filter(function(m){
+        var filled = lvPickFilled(lvPick(m.id) || {});
+        if(k === "done") return filled;
+        if(k === "none") return !filled;
+        return true;
+      });
+      return ldKidsSheet(k === "done" ? "来程 · 已填写" : (k === "none" ? "来程 · 未填写" : "来程 · 本队营员"),
+        list.length + " 人", ldSortKids(list));
+    }
+    var mv = t.getAttribute("data-lpm");
+    if(mv != null){
+      var list2 = kids.filter(function(m){
+        var d = lvPick(m.id) || {};
+        return lvPickFilled(d) && d.plan_mode === mv;
+      });
+      return ldKidsSheet("来程方式 · " + lvPickModeName(mv), list2.length + " 人", ldSortKids(list2));
+    }
+  };
 }
 function renderLeadReturn(){
   var box = $("ldBody");
@@ -736,12 +761,12 @@ function renderLeadReturn(){
   if($("ldSync")) $("ldSync").textContent = "本队 " + kids.length + " 人 · 未填写 " + (kids.length - done) + " 人 · 每 " + refreshSec("rt_leader") + " 秒自动刷新";
   var html = '<p class="lday">' + esc(LD.day) + " · 返程登记（只读）· 你队的孩子怎么离开</p>" +
     lvStatHtml([
-      { label: "本队营员", value: kids.length },
-      { label: "已填写", value: done, tone: "ok" },
-      { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "" }
+      { label: "本队营员", value: kids.length, attr: 'data-lrk="all"' },
+      { label: "已填写", value: done, tone: "ok", attr: 'data-lrk="done"' },
+      { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "", attr: 'data-lrk="none"' }
     ]) +
-    '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按返程方式统计（只算已填写的 ' + done + " 人）</p>" +
-    lvModeStatsHtml(LV_MODES, cnt, lvModeName);
+    '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按返程方式统计（只算已填写的 ' + done + " 人）· 点任一格看名单</p>" +
+    lvModeStatsHtml(LV_MODES, cnt, lvModeName, "data-lrm");
   kids.forEach(function(m){
     var d = lvDep(m.id) || {};
     var filled = lvPlanFilled(d);
@@ -757,7 +782,146 @@ function renderLeadReturn(){
   });
   html += '<p class="hint" style="text-align:center;margin:14px 12px 0">队长只看不改；返程由生活老师在手机上填写，离开日期为 ' + esc(lvDate(PERIOD.end)) + "。</p>";
   box.innerHTML = html;
-  box.onclick = null;
+  box.onclick = function(e){
+    var t = e.target;
+    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-lrk") || t.getAttribute("data-lrm")))) t = t.parentNode;
+    if(!t || t === box) return;
+    var k = t.getAttribute("data-lrk");
+    if(k){
+      var list = kids.filter(function(m){
+        var filled = lvPlanFilled(lvDep(m.id) || {});
+        if(k === "done") return filled;
+        if(k === "none") return !filled;
+        return true;
+      });
+      return ldKidsSheet(k === "done" ? "返程 · 已填写" : (k === "none" ? "返程 · 未填写" : "返程 · 本队营员"),
+        list.length + " 人", ldSortKids(list));
+    }
+    var mv = t.getAttribute("data-lrm");
+    if(mv != null){
+      var list2 = kids.filter(function(m){
+        var d = lvDep(m.id) || {};
+        return lvPlanFilled(d) && d.plan_mode === mv;
+      });
+      return ldKidsSheet("返程方式 · " + lvModeName(mv), list2.length + " 人", ldSortKids(list2));
+    }
+  };
+}
+
+/* ---------- 队长端 · 离营页（迭代 48 新增） ----------
+   看本队所有孩子的离营状态；有「清空离营」权限（leave.clear）的人可以点「清空」把已离营改回未离营 */
+function renderLeadLeave(){
+  var box = $("ldBody");
+  if(!box) return;
+  if(!LV.depReady){
+    box.innerHTML = lvLoadingHtml("正在读取离营情况…");
+    lvLoadDeps(true).then(function(){ if(LD.tab === "leave") renderLeader(); })
+      .catch(function(e){ if(LD.tab === "leave") box.innerHTML = lvLoadingHtml("读取失败：" + (e.message || "网络异常")); });
+    return;
+  }
+  var kids = LD.kids, leftN = 0;
+  kids.forEach(function(m){ if(lvDep(m.id) && lvDep(m.id).left_at) leftN++; });
+  var canClr = can("leave.clear");
+  if($("ldCnt")) $("ldCnt").textContent = "离营 · 已离营 " + leftN + " / " + kids.length + " · 未离营 " + (kids.length - leftN);
+  if($("ldBar")){
+    $("ldBar").style.width = (kids.length ? Math.round(leftN / kids.length * 100) : 0) + "%";
+    $("ldBar").style.background = leftN === kids.length ? "var(--ok)" : "var(--brand)";
+  }
+  if($("ldSync")) $("ldSync").textContent = "本队 " + kids.length + " 人 · 未离营 " + (kids.length - leftN) + " 人 · 每 " + refreshSec("rt_leader") + " 秒自动刷新";
+  var html = '<p class="lday">' + esc(LD.day) + " · 离营状态（只读）· 你队的孩子走没走</p>" +
+    lvStatHtml([
+      { label: "本队营员", value: kids.length, attr: 'data-llk="all"' },
+      { label: "已离营", value: leftN, tone: "ok", attr: 'data-llk="left"' },
+      { label: "未离营", value: kids.length - leftN, tone: leftN < kids.length ? "warn" : "", attr: 'data-llk="notleft"' }
+    ]) +
+    '<p class="ameta" style="margin:8px 0 2px;color:var(--sub);font-size:12.5px">已离营 ' + leftN + " 人 · 未离营 " + (kids.length - leftN) + " 人 · 点上面任一格看名单</p>";
+  ldKidGroups().forEach(function(g){
+    var t = 0;
+    g.kids.forEach(function(m){ if(lvDep(m.id) && lvDep(m.id).left_at) t++; });
+    html += '<div class="lroom"><div class="lrh"><b>' + esc(g.title) + "</b>" +
+      '<span class="sub">生活老师 ' + esc(g.teacher || "—") + "</span>" +
+      '<span class="sub" style="margin-left:auto">' + t + "/" + g.kids.length + "</span></div>";
+    g.kids.forEach(function(m){ html += ldLeaveRow(m, canClr); });
+    html += "</div>";
+  });
+  html += '<p class="hint" style="text-align:center;margin:18px 12px 0">' +
+    (canClr ? "离营状态由生活老师在手机上登记；点错了可以点右边的「清空」，清空后回到「未离营」，返程方式不受影响。"
+            : "离营状态由生活老师在手机上登记；队长只看。点错了需要管理员或获授权的人清空。") + "</p>";
+  box.innerHTML = html;
+  box.onclick = function(e){
+    var t = e.target;
+    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-lvclr") || t.getAttribute("data-llk")))) t = t.parentNode;
+    if(!t || t === box) return;
+    var c = t.getAttribute("data-lvclr");
+    if(c) return ldAskClearLeave(c, t);
+    var k = t.getAttribute("data-llk");
+    if(k){
+      var list = kids.filter(function(m){
+        var left = !!(lvDep(m.id) && lvDep(m.id).left_at);
+        if(k === "left") return left;
+        if(k === "notleft") return !left;
+        return true;
+      });
+      return ldKidsSheet(k === "left" ? "离营 · 已离营" : (k === "notleft" ? "离营 · 未离营" : "离营 · 本队营员"),
+        list.length + " 人", ldSortKids(list));
+    }
+  };
+}
+function ldLeaveRow(m, canClr){
+  var d = lvDep(m.id) || {};
+  var left = !!d.left_at;
+  var bits = [];
+  if(left){
+    bits.push("离营时间 " + lvMDHM(d.left_at));
+    if(d.left_by) bits.push("登记人 " + d.left_by);
+  }
+  return '<div class="lkid ro">' +
+    '<span class="nm">' + esc(m.name) + "</span>" +
+    '<span class="rsub">' + esc(bits.length ? bits.join(" · ") : "还没离营") + "</span>" +
+    (left
+      ? '<span class="st ok">已离营</span>' + (canClr ? '<button type="button" class="ldclr" data-lvclr="' + esc(m.id) + '">清空</button>' : "")
+      : '<span class="st">未离营</span>') +
+    "</div>";
+}
+/* 清空离营状态：只清 left_at / left_by，返程方式（plan_*）保留；需要「清空离营」权限（leave.clear） */
+async function clearLeave(mid, actor){
+  if(PERIOD.ro) throw new Error("这是往期存档，只能看不能改");
+  if(!can("leave.clear")) throw new Error("没有清空离营状态的权限（找管理员在「账号与权限」里勾上「清空离营」）");
+  var m = null;
+  DB.members.forEach(function(x){ if(String(x.id) === String(mid)) m = x; });
+  if(!m) throw new Error("找不到这个孩子");
+  if(actor && actor.role === "leader" && String(m.leader_name || "").trim() !== String(actor.bind_key || actor.name || "").trim())
+    throw new Error("这个孩子不在你队里，清空不了");
+  var d = lvDep(mid);
+  if(!d || !d.left_at) throw new Error("这个孩子现在不是已离营");
+  var before = { left_at: d.left_at, by: d.left_by || "", member_id: String(mid), member_name: m.name };
+  var now = new Date().toISOString();
+  await TB("fy_departures").update({ left_at: null, left_by: "", updated_at: now }).eq("id", d.id);
+  d.left_at = null; d.left_by = ""; d.updated_at = now;
+  await audit("leave.clear", m.name + " · " + roomDisplay(m.room_no, m.house), before, null);
+  return true;
+}
+async function ldAskClearLeave(mid, btn){
+  var m = LD.byId[mid];
+  if(!m) return;
+  var d = lvDep(mid);
+  if(!d || !d.left_at) return toast("这个孩子现在不是已离营", "");
+  if(!can("leave.clear")) return toast("没有清空离营状态的权限，找管理员在「账号与权限」里勾上「清空离营」", "bad");
+  var ok = window.confirm("清空「" + m.name + "」的离营状态？\n\n当前离营时间：" + lvMDHM(d.left_at) +
+    "\n清空后回到「未离营」，返程方式不受影响。");
+  if(!ok) return;
+  if(btn){ btn.disabled = true; btn.textContent = "清空中…"; }
+  LD.busy = true;
+  try{
+    await clearLeave(mid, auth.me);
+    LD.syncTxt = "已清空离营状态 · " + hhmm(new Date().toISOString());
+    toast("已清空 · " + m.name + " 回到未离营", "ok");
+  }catch(e){
+    toast("清空失败：" + (e.message || "网络异常"), "bad");
+    if(btn){ btn.disabled = false; btn.textContent = "清空"; }
+  }
+  LD.busy = false;
+  renderLeader();
 }
 
 /* ============================================================
@@ -774,18 +938,21 @@ function lvSortedKids(){
 }
 function lvStatHtml(items){
   return '<div class="lvstats">' + items.map(function(x){
-    return '<div class="lvstat' + (x.tone ? " " + x.tone : "") + '"><span>' + esc(x.label) + "</span><b>" + esc(x.value) + "</b></div>";
+    var tap = x.attr ? " tap" : "";
+    return '<div class="lvstat' + (x.tone ? " " + x.tone : "") + tap + '"' + (x.attr ? " " + x.attr : "") + '><span>' + esc(x.label) + "</span><b>" + esc(x.value) + "</b></div>";
   }).join("") + "</div>";
 }
-/* 按方式统计小卡片：每种返程 / 来程方式各多少人（只算已填写的） */
-function lvModeStatsHtml(modes, cnt, labelFn){
+/* 按方式统计小卡片：每种返程 / 来程方式各多少人（只算已填写的）
+   attrName 传了就给每张卡加一个 data-* 属性（队长端用它点开看名单） */
+function lvModeStatsHtml(modes, cnt, labelFn, attrName){
   var extra = [];
   Object.keys(cnt).forEach(function(k){
     if(!modes.some(function(m){ return m[0] === k; })) extra.push([k, labelFn(k)]);
   });
   return '<div class="lvstats modes">' + modes.concat(extra).map(function(m){
     var n = cnt[m[0]] || 0;
-    return '<div class="lvstat sm' + (n ? "" : " zero") + '"><span>' + esc(m[1]) + "</span><b>" + n + " 人</b></div>";
+    return '<div class="lvstat sm' + (n ? "" : " zero") + (attrName ? " tap" : "") + '"' +
+      (attrName ? ' ' + attrName + '="' + esc(m[0]) + '"' : "") + '><span>' + esc(m[1]) + "</span><b>" + n + " 人</b></div>";
   }).join("") + "</div>";
 }
 function viewLeaveAdmin(){
@@ -799,7 +966,7 @@ async function renderLeaveAdmin(){
     var box = $("aMain"); if(!box) return;
     var kids = lvSortedKids(), leftN = 0;
     kids.forEach(function(m){ if(lvDep(m.id) && lvDep(m.id).left_at) leftN++; });
-    var html = '<div class="hd"><div><h2>离营登记</h2><p>生活老师在手机上点「已离营」后这里实时显示；点了不能改回（只读汇总）。</p></div></div>' +
+    var html = '<div class="hd"><div><h2>离营登记</h2><p>生活老师在手机上点「已离营」后这里实时显示；点错了可由有「清空离营」权限的队长在手机端清空回未离营（这里只读汇总）。</p></div></div>' +
       lvStatHtml([
         { label: "营员总数", value: kids.length },
         { label: "已离营", value: leftN, tone: "ok" },
@@ -848,14 +1015,14 @@ async function renderReturnAdmin(){
       ]) +
       '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按返程方式统计（只算已填写的 ' + done + " 人；未填写 " + (kids.length - done) + " 人）</p>" +
       lvModeStatsHtml(LV_MODES, cnt, lvModeName) +
-      '<div class="tblwrap" style="margin-top:12px"><table><thead><tr><th>生活老师</th><th>营员</th><th>房号</th><th>离开时间</th><th>离开方式</th><th>其它说明</th><th>状态</th></tr></thead><tbody>';
+      '<div class="tblwrap" style="margin-top:12px"><table><thead><tr><th>队长</th><th>生活老师</th><th>营员</th><th>房号</th><th>离开方式</th><th>离开时间</th><th>其它说明</th><th>状态</th></tr></thead><tbody>';
     kids.forEach(function(m){
       var d = lvDep(m.id) || {};
       var filled = lvPlanFilled(d);
       var when = d.plan_time ? lvDate(d.plan_date || PERIOD.end) + " " + d.plan_time : "—";
       var mode = d.plan_mode ? lvModeName(d.plan_mode) : "—";
-      html += "<tr><td>" + esc(m.teacher_name || "—") + "</td><td>" + esc(m.name) + "</td><td>" + esc(roomDisplay(m.room_no, m.house)) +
-        "</td><td>" + esc(when) + "</td><td>" + esc(mode) + '</td><td class="wrap">' + esc(d.plan_other || "") +
+      html += "<tr><td>" + esc(m.leader_name || "—") + "</td><td>" + esc(m.teacher_name || "—") + "</td><td>" + esc(m.name) + "</td><td>" + esc(roomDisplay(m.room_no, m.house)) +
+        "</td><td>" + esc(mode) + "</td><td>" + esc(when) + '</td><td class="wrap">' + esc(d.plan_other || "") +
         '</td><td><span class="tag ' + (filled ? "ok" : "") + '">' + (filled ? "已填" : "未填") + "</span></td></tr>";
     });
     html += "</tbody></table></div>";
@@ -893,14 +1060,14 @@ async function renderPickupAdmin(){
       ]) +
       '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按来程方式统计（只算已填写的 ' + done + " 人；未填写 " + (kids.length - done) + " 人）</p>" +
       lvModeStatsHtml(LV_PICK_MODES, cnt, lvPickModeName) +
-      '<div class="tblwrap" style="margin-top:12px"><table><thead><tr><th>生活老师</th><th>营员</th><th>房号</th><th>来程时间</th><th>来程方式</th><th>其它内容</th><th>状态</th></tr></thead><tbody>';
+      '<div class="tblwrap" style="margin-top:12px"><table><thead><tr><th>队长</th><th>生活老师</th><th>营员</th><th>房号</th><th>来程方式</th><th>来程时间</th><th>其它内容</th><th>状态</th></tr></thead><tbody>';
     kids.forEach(function(m){
       var d = lvPick(m.id) || {};
       var filled = lvPickFilled(d);
       var when = d.plan_time ? d.plan_time : "—";
       var mode = d.plan_mode ? lvPickModeName(d.plan_mode) : "—";
-      html += "<tr><td>" + esc(m.teacher_name || "—") + "</td><td>" + esc(m.name) + "</td><td>" + esc(roomDisplay(m.room_no, m.house)) +
-        "</td><td>" + esc(when) + "</td><td>" + esc(mode) + '</td><td class="wrap">' + esc(d.plan_other || "") +
+      html += "<tr><td>" + esc(m.leader_name || "—") + "</td><td>" + esc(m.teacher_name || "—") + "</td><td>" + esc(m.name) + "</td><td>" + esc(roomDisplay(m.room_no, m.house)) +
+        "</td><td>" + esc(mode) + "</td><td>" + esc(when) + '</td><td class="wrap">' + esc(d.plan_other || "") +
         '</td><td><span class="tag ' + (filled ? "ok" : "") + '">' + (filled ? "已填" : "未填") + "</span></td></tr>";
     });
     html += "</tbody></table></div>";
@@ -956,8 +1123,9 @@ async function renderWageAdmin(){
         '<td class="wgph"><input class="wgphin" type="tel" inputmode="tel" data-wgph="' + esc(s.key) + '" value="' + esc(s.phone || "") + '" placeholder="可填" title="系统没抓到时手动填，保存后记住"></td>';
       days.forEach(function(d){
         var r = map[s.key + "|" + d] || {};
-        html += '<td><input class="wgin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|d") + '" value="' + esc(r.day_amt == null ? "" : r.day_amt) + '"></td>' +
-          '<td><input class="wgin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|n") + '" value="' + esc(r.night_amt == null ? "" : r.night_amt) + '"></td>';
+        /* 迭代 48：数字格改成纯文字输入（inputmode=decimal 调数字键盘），不要上下调整的步进按钮 */
+        html += '<td><input class="wgin" type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|d") + '" value="' + esc(r.day_amt == null ? "" : r.day_amt) + '"></td>' +
+          '<td><input class="wgin" type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|n") + '" value="' + esc(r.night_amt == null ? "" : r.night_amt) + '"></td>';
       });
       html += '<td class="wgsumc" data-wgsum="' + esc(s.key + "|d") + '">¥0</td><td class="wgsumc" data-wgsum="' + esc(s.key + "|n") + '">¥0</td><td class="wgsumc" data-wgsum="' + esc(s.key + "|t") + '">¥0</td></tr>';
     });
