@@ -4,23 +4,35 @@
    数据每次导出时实时从云端取，不写缓存
    ============================================================ */
 
-var EXP = { picked: {}, saved: [], last: null };
+var EXP = { picked: {}, saved: [], last: null, wageMonth: "" };
 
+/* 每张导出表都挂一个权限点：1–5 要 export.data；6 工资单独要 wage.export（给谁谁才能看、才能导） */
 var EXP_TABLES = [
-  { k: 1, sheet: "营员每天状态", name: "1-营员每天状态", sub: "一行一个孩子，六晚并排，格子里是状态和备注" },
-  { k: 2, sheet: "房间问题",     name: "2-房间问题",     sub: "只记房间本身：设施 / 卫生 / 安全，不挂孩子" },
-  { k: 3, sheet: "每晚明细",     name: "3-每晚明细",     sub: "一行一条记录，方便筛选和排序" },
-  { k: 4, sheet: "异常汇总",     name: "4-异常汇总",     sub: "只列有异常的孩子，正常的不要" },
-  { k: 5, sheet: "换房记录",     name: "5-换房记录",     sub: "带原房间老师/队长、新房间老师/队长" }
+  { k: 1, sheet: "营员每天状态", name: "1-营员每天状态", sub: "一行一个孩子，六晚并排，格子里是状态和备注", perm: "export.data" },
+  { k: 2, sheet: "房间问题",     name: "2-房间问题",     sub: "只记房间本身：设施 / 卫生 / 安全，不挂孩子", perm: "export.data" },
+  { k: 3, sheet: "每晚明细",     name: "3-每晚明细",     sub: "一行一条记录，方便筛选和排序", perm: "export.data" },
+  { k: 4, sheet: "异常汇总",     name: "4-异常汇总",     sub: "只列有异常的孩子，正常的不要", perm: "export.data" },
+  { k: 5, sheet: "换房记录",     name: "5-换房记录",     sub: "带原房间老师/队长、新房间老师/队长", perm: "export.data" },
+  { k: 6, sheet: "工资",         name: "6-工资",         sub: "按月导出：每人每天白天 / 夜间工资 + 本月合计（需「导出工资」权限）", perm: "wage.export" }
 ];
+function expTables(){
+  return EXP_TABLES.filter(function(t){ return !t.perm || can(t.perm); });
+}
+function expWageMonth(){
+  var el = $("exWageMonth");
+  var v = el ? String(el.value || "") : "";
+  if(lvMonthOk(v)){ EXP.wageMonth = v; return v; }
+  if(lvMonthOk(EXP.wageMonth)) return EXP.wageMonth;
+  return (typeof lvMonthOk === "function" && lvMonthOk(LV.wm)) ? LV.wm : (typeof lvThisMonth === "function" ? lvThisMonth() : "");
+}
 
 var IS_TXT = { fix: "设施", clean: "卫生", safe: "安全" };
 var WK = ["日", "一", "二", "三", "四", "五", "六"];
 
 function expInit(){
-  EXP_TABLES.forEach(function(t){ if(EXP.picked[t.k] === undefined) EXP.picked[t.k] = true; });
+  expTables().forEach(function(t){ if(EXP.picked[t.k] === undefined) EXP.picked[t.k] = true; });
 }
-function expPicked(){ return EXP_TABLES.filter(function(t){ return EXP.picked[t.k]; }); }
+function expPicked(){ return expTables().filter(function(t){ return EXP.picked[t.k]; }); }
 
 /* ---------- 每张表的行数据 ---------- */
 function expRows(k, D){
@@ -95,6 +107,34 @@ function expRows(k, D){
     return { rows: [head4].concat(rows4), widths: [12, 5, 11, 7, 12, 10, 8, 6, 34, 9, 13] };
   }
 
+  if(k === 6){
+    if(!can("wage.export")) throw new Error("没有导出工资权限");
+    var ym = D.wageMonth || expWageMonth();
+    var wDays = lvMonthDays(ym);
+    var staff = D.staff || [];
+    var wmap = D.wageMap || lvWageMap(ym, D.wages || []);
+    var head6 = ["姓名", "身份", "联系方式"];
+    wDays.forEach(function(d){
+      var dt = new Date(d + "T00:00:00");
+      var tag = (dt.getMonth() + 1) + "/" + dt.getDate() + " 周" + "日一二三四五六".charAt(dt.getDay());
+      head6.push(tag + " 白天", tag + " 夜间");
+    });
+    head6.push("白天合计", "夜间合计", "本月总计");
+    var rows6 = staff.map(function(s){
+      var row = [s.name, s.roleName || lvRoleName(s.role), s.phone || ""];
+      var sd = 0, sn = 0;
+      wDays.forEach(function(d){
+        var r = wmap[s.key + "|" + d] || {};
+        var a = lvNum(r.day_amt), b = lvNum(r.night_amt);
+        sd += (a || 0); sn += (b || 0);
+        row.push(a == null ? "" : a, b == null ? "" : b);
+      });
+      row.push(sd, sn, sd + sn);
+      return row;
+    });
+    return { rows: [head6].concat(rows6), widths: [10, 9, 14].concat(wDays.map(function(){ return 9; }).concat([9, 9, 9])) };
+  }
+
   /* 换房 */
   var head5 = ["生效日", "营员编号", "姓名", "原房间", "原房间生活老师", "原房间队长",
     "新房间", "新房间生活老师", "新房间队长", "原因", "操作人", "登记时间"];
@@ -109,15 +149,29 @@ function expRows(k, D){
 }
 
 /* ---------- 取数 ---------- */
-async function expLoad(){
-  var ch = await sel("fy_checks", "period_id", PERIOD.id);
-  var is = await sel("fy_room_issues", "period_id", PERIOD.id);
+async function expLoad(needWage){
+  var ch = [], is = [];
+  if(can("export.data")){
+    ch = await sel("fy_checks", "period_id", PERIOD.id);
+    is = await sel("fy_room_issues", "period_id", PERIOD.id);
+  }
   await loadData();
-  return {
+  var D = {
     checks: ch.filter(function(c){ return !c.deleted; }),
     issues: is.filter(function(x){ return !x.deleted; }),
     days: dayList(PERIOD.start, PERIOD.end)
   };
+  if(needWage){
+    var wg = await sel("fy_wages");
+    var st = [];
+    try{ st = await sel("fy_staff"); }catch(e){ st = []; }
+    LV.staff = st || []; LV.staffReady = true;
+    D.wages = wg || [];
+    D.wageMonth = expWageMonth();
+    D.staff = lvStaffList();
+    D.wageMap = lvWageMap(D.wageMonth, D.wages);
+  }
+  return D;
 }
 
 /* ---------- 拼工作簿 ---------- */
@@ -218,6 +272,7 @@ async function expRun(merge){
   var dest = await expPickDest(merge);
   if(!dest) return;                     // 用户点了取消，什么也不做
 
+  var needWage = tables.some(function(t){ return t.k === 6; });
   var b1 = $("exMerge"), b2 = $("exSingle");
   var t1 = b1 ? b1.textContent : "", t2 = b2 ? b2.textContent : "";
   if(b1){ b1.disabled = true; b1.textContent = "正在取数…"; }
@@ -225,9 +280,11 @@ async function expRun(merge){
   var where = "";
   if($("exInfo")) $("exInfo").innerHTML = '<p class="hint">正在从云端取数，稍等…</p>';
   try{
-    var D = await expLoad();
-    var info = "查房记录 " + D.checks.length + " 条 · 房间问题 " + D.issues.length +
-      " 条 · 换房 " + DB.transfers.length + " 条 · 营员 " + DB.members.length + " 人";
+    var D = await expLoad(needWage);
+    var infoParts = [];
+    if(can("export.data")) infoParts.push("查房记录 " + D.checks.length + " 条", "房间问题 " + D.issues.length + " 条", "换房 " + DB.transfers.length + " 条", "营员 " + DB.members.length + " 人");
+    if(needWage) infoParts.push("工资 " + D.wageMonth + " · " + D.staff.length + " 人");
+    var info = infoParts.join(" · ");
 
     if(merge){
       var wb = expBook(tables, D);
@@ -250,7 +307,7 @@ async function expRun(merge){
       for(var i = 0; i < tables.length; i++){
         var one = expBook([tables[i]], D);
         var b2i = XLSX.write(one, { bookType: "xlsx", type: "array" });
-        var nm = expFileName(tables[i].name);
+        var nm = expFileName(tables[i].k === 6 && D.wageMonth ? tables[i].name + "-" + D.wageMonth : tables[i].name);
         expRecord(b2i, nm);
         if(dest.kind === "dir"){
           await expWriteDir(dest.handle, nm, b2i);
@@ -293,20 +350,28 @@ async function expRun(merge){
 
 /* ---------- 页面 ---------- */
 function viewExport(){
-  if(!can("export.data")) return '<div class="empty"><b>没有导出权限</b>找管理员开「导出表格」这一项</div>';
+  if(!can("export.data") && !can("wage.export")) return '<div class="empty"><b>没有导出权限</b>找管理员开「导出表格」或「导出工资」这一项</div>';
   expInit();
+  var tables = expTables();
   var days = dayList(PERIOD.start, PERIOD.end);
   var n = expPicked().length;
-  var rows = EXP_TABLES.map(function(t){
+  var marks = ["①","②","③","④","⑤","⑥"];
+  var rows = tables.map(function(t){
     return '<label class="exrow"><input type="checkbox" id="exC' + t.k + '" data-ex="' + t.k + '"' +
-      (EXP.picked[t.k] ? " checked" : "") + '><span><b>' + esc(["①","②","③","④","⑤"][t.k-1]) + " " + esc(t.sheet) +
+      (EXP.picked[t.k] ? " checked" : "") + '><span><b>' + esc(marks[t.k-1] || (t.k + ".")) + " " + esc(t.sheet) +
       "</b><em>" + esc(t.sub) + "</em></span></label>";
   }).join("");
+  var wm = (typeof expWageMonth === "function" && lvMonthOk(LV.wm)) ? LV.wm : (typeof lvThisMonth === "function" ? lvThisMonth() : "");
+  var wageOpt = can("wage.export")
+    ? '<div class="wgbar" style="margin-top:10px"><label for="exWageMonth"><b>工资月份</b></label>' +
+      '<input type="month" id="exWageMonth" class="wgmon" value="' + esc(EXP.wageMonth || wm) + '">' +
+      '<span class="hint">工资按整月导出（选中月份 1 号到月底，每天白天 / 夜间 + 本月合计）；改月份后再点导出</span></div>'
+    : "";
   return '<div class="hd"><div><h2>导出表格</h2><p>' + esc(PERIOD.label) + " · " + days.length +
       " 晚 · 营员 " + DB.members.length + " 人 · 房间 " + DB.rooms.length + " 间</p></div></div>" +
     '<div class="card"><h3>第一步 · 选要哪几张</h3>' +
-      '<p class="sub">勾上的才会导出。可以五张全要，也可以只要一两张。</p>' +
-      '<div class="exlist" id="exList">' + rows + "</div>" +
+      '<p class="sub">勾上的才会导出。可以多张全要，也可以只要一两张。</p>' +
+      '<div class="exlist" id="exList">' + rows + "</div>" + wageOpt +
       '<div class="bar" style="margin-top:10px"><button class="btn sm" id="exAll">全选</button>' +
         '<button class="btn sm" id="exNone">全不选</button>' +
         '<span class="excnt" id="exCnt">已选 ' + n + " 张</span></div>" +
@@ -329,20 +394,22 @@ function viewExport(){
 
 function wireExport(){
   expInit();
-  EXP_TABLES.forEach(function(t){
+  expTables().forEach(function(t){
     var cb = $("exC" + t.k);
     if(cb) cb.onchange = function(){ EXP.picked[t.k] = !!cb.checked; expCount(); };
   });
+  var wm = $("exWageMonth");
+  if(wm) wm.onchange = function(){ if(lvMonthOk(wm.value)){ EXP.wageMonth = wm.value; LV.wm = wm.value; } else { wm.value = expWageMonth(); } };
   var all = $("exAll"), none = $("exNone"), m = $("exMerge"), s = $("exSingle");
   if(all) all.onclick = function(){
-    EXP_TABLES.forEach(function(t){
+    expTables().forEach(function(t){
       EXP.picked[t.k] = true;
       var c = $("exC" + t.k); if(c) c.checked = true;
     });
     expCount();
   };
   if(none) none.onclick = function(){
-    EXP_TABLES.forEach(function(t){
+    expTables().forEach(function(t){
       EXP.picked[t.k] = false;
       var c = $("exC" + t.k); if(c) c.checked = false;
     });
