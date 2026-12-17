@@ -519,6 +519,9 @@ var AUD_ACT = {
   "roster.import": "导入名单",
   "roster.sync": "安全同步分房表",
   "tq.save": "导师查询字段设置",
+  "leave.plan": "填写返程方式",
+  "leave.mark": "登记离营",
+  "wage.save": "保存工资表",
   "room.assign": "校准房号",
   "transfer.manage": "登记换房",
   "period.manage": "期管理",
@@ -600,6 +603,10 @@ function auditBrief(r){
   if(act === "roster.import") return "导入 " + (a.members || 0) + " 人 / " + (a.rooms || 0) + " 间房";
   if(act === "roster.sync") return "安全同步分房表：匹配 " + (a.matched || 0) + " 人，更新 " + (a.updated || 0) + " 条，未删记录";
   if(act === "tq.save") return "生活老师可见字段 " + ((a.fields || []).length) + " 项";
+  if(act === "leave.plan") return "离开时间 " + (a.plan_time || "—") + " · " + (a.plan_modeName || a.plan_mode || "") +
+    (a.plan_other ? "：" + a.plan_other : "");
+  if(act === "leave.mark") return "记为已离营" + (a.by ? " · 登记人 " + a.by : "");
+  if(act === "wage.save") return "保存工资表 " + (a.people || 0) + " 人 × " + (a.days || 0) + " 天（" + (a.rows || 0) + " 格）";
   if(act === "transfer.manage" || act === "transfer.create")
     return (b.room || "—") + " → " + (a.room || "—") + " · 老师 " + (b.teacher || "—") + " → " + (a.teacher || "—") +
       " · 队长 " + (a.leaders || "—") + (a.eff ? " · " + md(a.eff) + " 起" : "");
