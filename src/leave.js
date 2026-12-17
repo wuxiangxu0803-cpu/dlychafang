@@ -1,25 +1,46 @@
 /* ============================================================
-   查房系统 · 返程方式 / 离营登记 / 工资查询
-   - 生活老师端：返程方式（填离开时间 + 方式）、离营登记（点已离营，不可撤回）
-   - 队长端：工资查询（只看到自己的明细与合计）
-   - 后台：管理类 · 工资查询（大表录入，可改）；导师类 · 离营登记 / 返程方式（汇总）
+   查房系统 · 来程登记 / 返程方式 / 离营登记 / 工资查询
+   - 生活老师端：来程登记（迭代 46，选来程方式；家长自行送 / 高铁太子城接驳车要填时间；其它自填）、
+                 返程方式（填离开时间 + 方式）、离营登记（点已离营，不可撤回）
+   - 队长端：来程 / 返程（只读看本队孩子的填写内容 + 按方式统计 + 未填人数）、工资查询（只看到自己的明细与合计）
+   - 后台：管理类 · 工资查询（大表录入，可改）；导师类 · 来程登记 / 返程方式 / 离营登记（汇总 + 按方式统计）
    工资按「月」为单位（month=YYYY-MM）：明细是整月日历，后台大表整月填写，导出也按月
    数据表：
      fy_departures：每个孩子一条（member_id），返程计划 plan_* + 实际离营 left_*
+     fy_pickups：每个孩子一条（member_id），来程 plan_*；id = pk-<期>-<member_id>
      fy_wages：每个员工每天一条（month + staff_key + day），白天 / 夜间金额；id = wg-<月>-<姓名>-<日期>
      fy_staff：人员联系方式补充（姓名 → 电话 / 身份），系统抓不到电话的人（如走读生老师、后勤）在后台大表里手填后存这里
    ============================================================ */
 
+/* 返程方式（迭代 46 改预设）：营员离开营地怎么走 */
 var LV_MODES = [
-  ["bus", "营地大巴"],
-  ["parent", "家长来接"],
-  ["rail", "高铁摆渡车"],
-  ["air", "机场摆渡车"],
-  ["other", "其他"]
+  ["bus", "营地大巴车"],
+  ["parent", "家长自行接"],
+  ["rail", "高铁太子城接驳车"],
+  ["bjs", "北京南站接驳车（11:20）"],
+  ["air1", "首都机场接驳车（12:15）"],
+  ["dax", "大兴机场接驳车（13:15）"],
+  ["air2", "首都机场接驳车（13:45）"],
+  ["other", "其它"]
 ];
+/* 迭代 46 之前的旧选项编码，仅用于历史数据显示（air = 机场摆渡车） */
+var LV_OLD_MODES = { air: "机场摆渡车" };
+/* 来程方式（迭代 46 新增）：营员怎么来营；家长自行送 / 高铁太子城接驳车 要填具体时间，其它要自填内容 */
+var LV_PICK_MODES = [
+  ["bus", "营地大巴车"],
+  ["parent", "家长自行送"],
+  ["rail", "高铁太子城接驳车"],
+  ["air2045", "首都机场接驳车（20:45）"],
+  ["bjs2100", "北京南站接驳车（21:00）"],
+  ["air2215", "首都机场接驳车（22:15）"],
+  ["dax2230", "大兴机场接驳车（22:30）"],
+  ["other", "其它"]
+];
+var LV_PICK_TIME = { parent: 1, rail: 1 };
 
 var LV = {
   deps: {}, depReady: false, depLoad: null, depAt: 0,
+  picks: {}, pickReady: false, pickLoad: null, pickAt: 0,
   wages: [], wageReady: false, wageLoad: null, wageAt: 0,
   staff: [], staffReady: false, staffLoad: null,
   sub: "detail", wm: ""
@@ -39,9 +60,16 @@ function lvMDHM(iso){
 }
 function lvModeName(code){
   for(var i = 0; i < LV_MODES.length; i++) if(LV_MODES[i][0] === code) return LV_MODES[i][1];
+  if(LV_OLD_MODES[code]) return LV_OLD_MODES[code];
   return code || "";
 }
+function lvPickModeName(code){
+  for(var i = 0; i < LV_PICK_MODES.length; i++) if(LV_PICK_MODES[i][0] === code) return LV_PICK_MODES[i][1];
+  return code || "";
+}
+function lvPickNeedTime(code){ return !!LV_PICK_TIME[code]; }
 function lvId(pid, mid){ return "dep-" + pid + "-" + mid; }
+function lvPickId(pid, mid){ return "pk-" + pid + "-" + mid; }
 function lvAmt(n){
   if(n == null) return "—";
   var v = Math.round(Number(n) * 100) / 100;
@@ -65,6 +93,13 @@ function lvPlanFilled(d){
   if(d.plan_mode === "other" && !d.plan_other) return false;
   return true;
 }
+function lvPick(mid){ return (LV.picks || {})[mid] || null; }
+function lvPickFilled(d){
+  if(!d || !d.plan_mode) return false;
+  if(d.plan_mode === "other" && !d.plan_other) return false;
+  if(lvPickNeedTime(d.plan_mode) && !d.plan_time) return false;
+  return true;
+}
 
 /* ---------- 数据加载 ---------- */
 function lvLoadDeps(force){
@@ -77,6 +112,17 @@ function lvLoadDeps(force){
     return map;
   }).catch(function(e){ LV.depLoad = null; throw e; });
   return LV.depLoad;
+}
+function lvLoadPicks(force){
+  if(!force && LV.pickReady) return Promise.resolve(LV.picks);
+  if(LV.pickLoad) return LV.pickLoad;
+  LV.pickLoad = sel("fy_pickups", "period_id", PERIOD.id).then(function(rows){
+    var map = {};
+    (rows || []).forEach(function(r){ if(r && r.member_id) map[String(r.member_id)] = r; });
+    LV.picks = map; LV.pickReady = true; LV.pickAt = Date.now(); LV.pickLoad = null;
+    return map;
+  }).catch(function(e){ LV.pickLoad = null; throw e; });
+  return LV.pickLoad;
 }
 function lvLoadWages(force){
   if(!force && LV.wageReady) return Promise.resolve(LV.wages);
@@ -103,7 +149,18 @@ function lvLoadStaff(force){
    ============================================================ */
 function lvModeOptions(sel){
   var h = '<option value="">请选择</option>';
+  var known = false;
   LV_MODES.forEach(function(m){
+    if(sel === m[0]) known = true;
+    h += '<option value="' + m[0] + '"' + (sel === m[0] ? " selected" : "") + ">" + esc(m[1]) + "</option>";
+  });
+  /* 历史数据里旧选项（如 机场摆渡车）：保留原值并标「旧选项」，不悄悄丢掉 */
+  if(sel && !known) h += '<option value="' + esc(sel) + '" selected>' + esc(lvModeName(sel)) + "（旧选项）</option>";
+  return h;
+}
+function lvPickModeOptions(sel){
+  var h = '<option value="">请选择</option>';
+  LV_PICK_MODES.forEach(function(m){
     h += '<option value="' + m[0] + '"' + (sel === m[0] ? " selected" : "") + ">" + esc(m[1]) + "</option>";
   });
   return h;
@@ -140,7 +197,7 @@ function renderTeacherReturn(){
       '<div class="lvact"><button class="btn primary lvbtn" type="button" data-lvsave="' + esc(m.id) + '">保存</button>' +
         '<span class="lvmsg" data-lvmsg="' + esc(m.id) + '"></span></div></div>';
   });
-  html += '<p class="hint" style="text-align:center;margin:14px 12px 0">离开日期已按每期最后一天固定；选「其他」时请把具体方式填在下面。改完再点保存即可覆盖。</p>';
+  html += '<p class="hint" style="text-align:center;margin:14px 12px 0">离开日期已按每期最后一天固定；选「其它」时请把具体方式填在下面。改完再点保存即可覆盖。</p>';
   box.innerHTML = html;
 
   if(!box.__lvr){
@@ -182,7 +239,7 @@ async function lvSavePlan(mid, btn){
   if(!tv){ err("请选择离开时间（几点几分）"); return; }
   if(!/^\d{2}:\d{2}$/.test(tv)){ err("时间格式不对，例如 14:30"); return; }
   if(!mv){ err("请选择离开方式"); return; }
-  if(mv === "other" && !ov){ err("选了「其他」，请把具体方式填上"); return; }
+  if(mv === "other" && !ov){ err("选了「其它」，请把具体方式填上"); return; }
   if(mv !== "other") ov = "";
   if(btn){ btn.disabled = true; btn.textContent = "保存中…"; }
   try{
@@ -203,6 +260,114 @@ async function lvSavePlan(mid, btn){
       { plan_time: tv, plan_mode: mv, plan_modeName: lvModeName(mv), plan_other: ov });
     renderTeacher();
     toast(m.name + " 返程方式已保存", "ok");
+  }catch(e){
+    err("保存失败：" + (e.message || "网络异常"));
+    if(btn){ btn.disabled = false; btn.textContent = "保存"; }
+  }
+}
+
+/* ============================================================
+   生活老师端 · 来程登记（迭代 46）
+   每个孩子选来程方式；选「家长自行送 / 高铁太子城接驳车」要填具体时间；「其它」自填内容
+   ============================================================ */
+function renderTeacherPickup(){
+  var box = $("tBody");
+  if(!box) return;
+  if(!T.kids.length){ box.innerHTML = lvNoKidsHtml(); if($("tSync")) $("tSync").textContent = "共 0 人"; if($("tNote")) $("tNote").textContent = ""; return; }
+  if(!LV.pickReady){
+    box.innerHTML = lvLoadingHtml("正在读取来程信息…");
+    lvLoadPicks(true).then(function(){ if(T.tab === "pickup") renderTeacher(); })
+      .catch(function(e){ if(T.tab === "pickup") box.innerHTML = lvLoadingHtml("读取失败：" + (e.message || "网络异常")); });
+    return;
+  }
+  var done = 0;
+  T.kids.forEach(function(m){ if(lvPickFilled(lvPick(m.id))) done++; });
+  if($("tSync")) $("tSync").textContent = "共 " + T.kids.length + " 人 · 已填 " + done + " · 未填 " + (T.kids.length - done);
+  if($("tNote")) $("tNote").textContent = "选孩子的来程方式；选「家长自行送 / 高铁太子城接驳车」要填具体时间；选「其它」自己填内容";
+
+  var html = "";
+  T.kids.forEach(function(m){
+    var d = lvPick(m.id) || {};
+    var mode = d.plan_mode || "";
+    var filled = lvPickFilled(d);
+    var needT = lvPickNeedTime(mode);
+    html += '<div class="lvcard" data-lvpcard="' + esc(m.id) + '">' +
+      '<div class="lvtop"><b>' + esc(m.name) + '</b><span class="lvsub">' + esc(roomDisplay(m.room_no, m.house)) + '</span>' +
+        '<span class="tag ' + (filled ? "ok" : "") + '">' + (filled ? "已填" : "未填") + "</span></div>" +
+      '<div class="lvrow lvprow">' +
+        '<label>来程方式<select data-lvpmode="' + esc(m.id) + '">' + lvPickModeOptions(mode) + "</select></label>" +
+        '<label class="lvptime' + (needT ? "" : " hidden") + '" data-lvptimewrap="' + esc(m.id) + '">具体时间（几点）<input type="time" data-lvptime="' + esc(m.id) + '" value="' + esc(d.plan_time || "") + '"></label>' +
+      "</div>" +
+      '<div class="lvother' + (mode === "other" ? "" : " hidden") + '" data-lvpotherwrap="' + esc(m.id) + '">' +
+        '<input type="text" data-lvpother="' + esc(m.id) + '" maxlength="40" placeholder="请填具体方式（例如：亲戚送来、打车）" value="' + esc(d.plan_other || "") + '"></div>' +
+      '<div class="lvact"><button class="btn primary lvbtn" type="button" data-lvpsave="' + esc(m.id) + '">保存</button>' +
+        '<span class="lvmsg" data-lvpmsg="' + esc(m.id) + '"></span></div></div>';
+  });
+  html += '<p class="hint" style="text-align:center;margin:14px 12px 0">来程方式里带时间的班次不用再填时间；「家长自行送」「高铁太子城接驳车」要填几点到；「其它」请把具体内容填上。改完再点保存即可覆盖。</p>';
+  box.innerHTML = html;
+
+  if(!box.__lvp){
+    box.__lvp = 1;
+    box.addEventListener("change", function(e){
+      var t = e.target;
+      if(t && t.getAttribute && t.getAttribute("data-lvpmode")){
+        var mid = t.getAttribute("data-lvpmode");
+        var w = box.querySelector('[data-lvptimewrap="' + mid + '"]');
+        if(w) w.classList.toggle("hidden", !lvPickNeedTime(t.value));
+        var w2 = box.querySelector('[data-lvpotherwrap="' + mid + '"]');
+        if(w2) w2.classList.toggle("hidden", t.value !== "other");
+      }
+    });
+  }
+  if(!box.__lvpc){
+    box.__lvpc = 1;
+    box.addEventListener("click", function(e){
+      var t = e.target;
+      while(t && t !== box && !(t.getAttribute && t.getAttribute("data-lvpsave"))) t = t.parentNode;
+      if(!t || t === box) return;
+      lvSavePick(t.getAttribute("data-lvpsave"), t);
+    });
+  }
+}
+async function lvSavePick(mid, btn){
+  if(PERIOD.ro) return toast("往期存档只能看，不能改", "bad");
+  var m = null;
+  T.kids.forEach(function(k){ if(String(k.id) === String(mid)) m = k; });
+  if(!m) return;
+  var box = $("tBody");
+  var modeEl = box.querySelector('[data-lvpmode="' + mid + '"]');
+  var timeEl = box.querySelector('[data-lvptime="' + mid + '"]');
+  var otherEl = box.querySelector('[data-lvpother="' + mid + '"]');
+  var msg = box.querySelector('[data-lvpmsg="' + mid + '"]');
+  var mv = (modeEl && modeEl.value || "").trim();
+  var tv = lvPickNeedTime(mv) ? (timeEl && timeEl.value || "").trim() : "";
+  var ov = (otherEl && otherEl.value || "").trim();
+  function err(s){ if(msg) msg.textContent = s; }
+  err("");
+  if(!mv){ err("请选择来程方式"); return; }
+  if(lvPickNeedTime(mv)){
+    if(!tv){ err("选了「" + lvPickModeName(mv) + "」，请填具体时间（几点）"); return; }
+    if(!/^\d{2}:\d{2}$/.test(tv)){ err("时间格式不对，例如 14:30"); return; }
+  }
+  if(mv === "other" && !ov){ err("选了「其它」，请把具体内容填上"); return; }
+  if(mv !== "other") ov = "";
+  if(btn){ btn.disabled = true; btn.textContent = "保存中…"; }
+  try{
+    var old = lvPick(mid) || {};
+    var now = new Date().toISOString();
+    var row = {
+      id: lvPickId(PERIOD.id, mid), period_id: PERIOD.id, member_id: String(mid), member_name: m.name,
+      room_no: m.room_no || "", teacher_name: m.teacher_name || "",
+      plan_time: tv, plan_mode: mv, plan_other: ov,
+      plan_by: (auth.me && auth.me.name) || "", plan_at: now, updated_at: now
+    };
+    await TB("fy_pickups").upsert([row], { onConflict: "id" });
+    LV.picks[mid] = row;
+    await audit("pickup.save", m.name + " 来程方式",
+      { plan_time: old.plan_time || "", plan_mode: old.plan_mode || "", plan_other: old.plan_other || "" },
+      { plan_time: tv, plan_mode: mv, plan_modeName: lvPickModeName(mv), plan_other: ov });
+    renderTeacher();
+    toast(m.name + " 来程方式已保存", "ok");
   }catch(e){
     err("保存失败：" + (e.message || "网络异常"));
     if(btn){ btn.disabled = false; btn.textContent = "保存"; }
@@ -403,14 +568,17 @@ function lvCalHtml(name, ym){
   while(cells.length % 7) cells.push(null);
   var grid = '<div class="wcal">';
   ["一", "二", "三", "四", "五", "六", "日"].forEach(function(w){ grid += '<div class="wcalh">周' + w + "</div>"; });
+  /* 迭代 46 显示规则：有白天就显示「白 X」，有夜间就显示「夜 Y」；两样都没有就只留日期、下面空白；
+     日历本身整月都在，没有工资的日期照样显示日期，只是下面不写「白 / 夜」 */
   cells.forEach(function(d){
     if(!d){ grid += '<div class="wcalc off"></div>'; return; }
     var r = map[name + "|" + d];
     var a = r ? lvNum(r.day_amt) : null, b = r ? lvNum(r.night_amt) : null;
     var has = a != null || b != null;
-    grid += '<div class="wcalc' + (has ? " has" : "") + '"><b>' + (mo + 1) + "/" + Number(d.slice(8, 10)) + "</b>" +
-      '<span class="wcd">白 ' + (a == null ? "—" : esc(lvAmt(a))) + "</span>" +
-      '<span class="wcn">夜 ' + (b == null ? "—" : esc(lvAmt(b))) + "</span></div>";
+    var inner = "";
+    if(a != null) inner += '<span class="wcd">白 ' + esc(lvAmt(a)) + "</span>";
+    if(b != null) inner += '<span class="wcn">夜 ' + esc(lvAmt(b)) + "</span>";
+    grid += '<div class="wcalc' + (has ? " has" : "") + '"><b>' + (mo + 1) + "/" + Number(d.slice(8, 10)) + "</b>" + inner + "</div>";
   });
   grid += "</div>";
   return '<div class="wmonth"><h4>' + y + " 年 " + (mo + 1) + " 月</h4>" + grid + "</div>";
@@ -506,6 +674,93 @@ function renderLeadWage(){
 }
 
 /* ============================================================
+   队长端 · 来程 / 返程（只读：本队孩子填写内容 + 按方式统计 + 未填人数）
+   ============================================================ */
+function renderLeadPickup(){
+  var box = $("ldBody");
+  if(!box) return;
+  if(!LV.pickReady){
+    box.innerHTML = lvLoadingHtml("正在读取来程信息…");
+    lvLoadPicks(true).then(function(){ if(LD.tab === "pickup") renderLeader(); })
+      .catch(function(e){ if(LD.tab === "pickup") box.innerHTML = lvLoadingHtml("读取失败：" + (e.message || "网络异常")); });
+    return;
+  }
+  var kids = LD.kids, done = 0, cnt = {};
+  kids.forEach(function(m){ var d = lvPick(m.id) || {}; if(lvPickFilled(d)){ done++; cnt[d.plan_mode] = (cnt[d.plan_mode] || 0) + 1; } });
+  if($("ldCnt")) $("ldCnt").textContent = "来程 · 已填 " + done + " / " + kids.length + " · 未填 " + (kids.length - done);
+  if($("ldBar")){
+    $("ldBar").style.width = (kids.length ? Math.round(done / kids.length * 100) : 0) + "%";
+    $("ldBar").style.background = done === kids.length ? "var(--ok)" : "var(--brand)";
+  }
+  if($("ldSync")) $("ldSync").textContent = "本队 " + kids.length + " 人 · 未填写 " + (kids.length - done) + " 人 · 每 " + refreshSec("rt_leader") + " 秒自动刷新";
+  var html = '<p class="lday">' + esc(LD.day) + " · 来程登记（只读）· 你队的孩子怎么来营</p>" +
+    lvStatHtml([
+      { label: "本队营员", value: kids.length },
+      { label: "已填写", value: done, tone: "ok" },
+      { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "" }
+    ]) +
+    '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按来程方式统计（只算已填写的 ' + done + " 人）</p>" +
+    lvModeStatsHtml(LV_PICK_MODES, cnt, lvPickModeName);
+  kids.forEach(function(m){
+    var d = lvPick(m.id) || {};
+    var filled = lvPickFilled(d);
+    var line = "";
+    if(d.plan_mode){
+      line = esc(lvPickModeName(d.plan_mode)) + (d.plan_time ? " · " + esc(d.plan_time) : "") + (d.plan_other ? " · " + esc(d.plan_other) : "");
+    }
+    html += '<div class="lvcard"><div class="lvtop"><b>' + esc(m.name) + '</b><span class="lvsub">' + esc(roomDisplay(m.room_no, m.house)) + '</span>' +
+      '<span class="tag ' + (filled ? "ok" : "") + '">' + (filled ? "已填" : "未填") + "</span></div>" +
+      (line ? '<div class="lvtime">来程：' + line + "</div>" : '<div class="lvtime" style="color:var(--faint)">生活老师还没填来程方式</div>') +
+      "</div>";
+  });
+  html += '<p class="hint" style="text-align:center;margin:14px 12px 0">队长只看不改；来程由生活老师在手机上填写。</p>';
+  box.innerHTML = html;
+  box.onclick = null;
+}
+function renderLeadReturn(){
+  var box = $("ldBody");
+  if(!box) return;
+  if(!LV.depReady){
+    box.innerHTML = lvLoadingHtml("正在读取返程信息…");
+    lvLoadDeps(true).then(function(){ if(LD.tab === "return") renderLeader(); })
+      .catch(function(e){ if(LD.tab === "return") box.innerHTML = lvLoadingHtml("读取失败：" + (e.message || "网络异常")); });
+    return;
+  }
+  var kids = LD.kids, done = 0, cnt = {};
+  kids.forEach(function(m){ var d = lvDep(m.id) || {}; if(lvPlanFilled(d)){ done++; cnt[d.plan_mode] = (cnt[d.plan_mode] || 0) + 1; } });
+  if($("ldCnt")) $("ldCnt").textContent = "返程 · 已填 " + done + " / " + kids.length + " · 未填 " + (kids.length - done);
+  if($("ldBar")){
+    $("ldBar").style.width = (kids.length ? Math.round(done / kids.length * 100) : 0) + "%";
+    $("ldBar").style.background = done === kids.length ? "var(--ok)" : "var(--brand)";
+  }
+  if($("ldSync")) $("ldSync").textContent = "本队 " + kids.length + " 人 · 未填写 " + (kids.length - done) + " 人 · 每 " + refreshSec("rt_leader") + " 秒自动刷新";
+  var html = '<p class="lday">' + esc(LD.day) + " · 返程登记（只读）· 你队的孩子怎么离开</p>" +
+    lvStatHtml([
+      { label: "本队营员", value: kids.length },
+      { label: "已填写", value: done, tone: "ok" },
+      { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "" }
+    ]) +
+    '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按返程方式统计（只算已填写的 ' + done + " 人）</p>" +
+    lvModeStatsHtml(LV_MODES, cnt, lvModeName);
+  kids.forEach(function(m){
+    var d = lvDep(m.id) || {};
+    var filled = lvPlanFilled(d);
+    var line = "";
+    if(d.plan_mode){
+      line = (d.plan_time ? esc(lvDate(d.plan_date || PERIOD.end)) + " " + esc(d.plan_time) + " · " : "") +
+        esc(lvModeName(d.plan_mode)) + (d.plan_other ? " · " + esc(d.plan_other) : "");
+    }
+    html += '<div class="lvcard"><div class="lvtop"><b>' + esc(m.name) + '</b><span class="lvsub">' + esc(roomDisplay(m.room_no, m.house)) + '</span>' +
+      '<span class="tag ' + (filled ? "ok" : "") + '">' + (filled ? "已填" : "未填") + "</span></div>" +
+      (line ? '<div class="lvtime">返程：' + line + "</div>" : '<div class="lvtime" style="color:var(--faint)">生活老师还没填返程方式</div>') +
+      "</div>";
+  });
+  html += '<p class="hint" style="text-align:center;margin:14px 12px 0">队长只看不改；返程由生活老师在手机上填写，离开日期为 ' + esc(lvDate(PERIOD.end)) + "。</p>";
+  box.innerHTML = html;
+  box.onclick = null;
+}
+
+/* ============================================================
    后台 · 导师类 · 离营登记（汇总只读）
    ============================================================ */
 function lvSortedKids(){
@@ -520,6 +775,17 @@ function lvSortedKids(){
 function lvStatHtml(items){
   return '<div class="lvstats">' + items.map(function(x){
     return '<div class="lvstat' + (x.tone ? " " + x.tone : "") + '"><span>' + esc(x.label) + "</span><b>" + esc(x.value) + "</b></div>";
+  }).join("") + "</div>";
+}
+/* 按方式统计小卡片：每种返程 / 来程方式各多少人（只算已填写的） */
+function lvModeStatsHtml(modes, cnt, labelFn){
+  var extra = [];
+  Object.keys(cnt).forEach(function(k){
+    if(!modes.some(function(m){ return m[0] === k; })) extra.push([k, labelFn(k)]);
+  });
+  return '<div class="lvstats modes">' + modes.concat(extra).map(function(m){
+    var n = cnt[m[0]] || 0;
+    return '<div class="lvstat sm' + (n ? "" : " zero") + '"><span>' + esc(m[1]) + "</span><b>" + n + " 人</b></div>";
   }).join("") + "</div>";
 }
 function viewLeaveAdmin(){
@@ -569,15 +835,20 @@ async function renderReturnAdmin(){
     await lvLoadDeps(true);
     if(curTab !== "mentor_return") return;
     var box = $("aMain"); if(!box) return;
-    var kids = lvSortedKids(), done = 0;
-    kids.forEach(function(m){ if(lvPlanFilled(lvDep(m.id))) done++; });
+    var kids = lvSortedKids(), done = 0, cnt = {};
+    kids.forEach(function(m){
+      var d = lvDep(m.id) || {};
+      if(lvPlanFilled(d)){ done++; cnt[d.plan_mode] = (cnt[d.plan_mode] || 0) + 1; }
+    });
     var html = '<div class="hd"><div><h2>返程方式</h2><p>生活老师在手机上填写的孩子返程信息汇总；离开日期统一为每期最后一天 ' + esc(lvDate(PERIOD.end)) + "。</p></div></div>" +
       lvStatHtml([
         { label: "营员总数", value: kids.length },
         { label: "已填写", value: done, tone: "ok" },
         { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "" }
       ]) +
-      '<div class="tblwrap" style="margin-top:12px"><table><thead><tr><th>生活老师</th><th>营员</th><th>房号</th><th>离开时间</th><th>离开方式</th><th>其他说明</th><th>状态</th></tr></thead><tbody>';
+      '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按返程方式统计（只算已填写的 ' + done + " 人；未填写 " + (kids.length - done) + " 人）</p>" +
+      lvModeStatsHtml(LV_MODES, cnt, lvModeName) +
+      '<div class="tblwrap" style="margin-top:12px"><table><thead><tr><th>生活老师</th><th>营员</th><th>房号</th><th>离开时间</th><th>离开方式</th><th>其它说明</th><th>状态</th></tr></thead><tbody>';
     kids.forEach(function(m){
       var d = lvDep(m.id) || {};
       var filled = lvPlanFilled(d);
@@ -593,6 +864,51 @@ async function renderReturnAdmin(){
     if(curTab === "mentor_return"){
       var b = $("aMain");
       if(b) b.innerHTML = '<div class="hd"><div><h2>返程方式</h2></div></div><div class="note bad">读取失败：' + esc(e.message || "网络异常") + "</div>";
+    }
+  }
+}
+
+/* ============================================================
+   后台 · 导师类 · 来程登记（汇总只读 + 按方式统计）
+   ============================================================ */
+function viewPickupAdmin(){
+  renderPickupAdmin();
+  return '<div class="empty"><b>正在读取来程登记</b>稍等一下</div>';
+}
+async function renderPickupAdmin(){
+  try{
+    await lvLoadPicks(true);
+    if(curTab !== "mentor_pickup") return;
+    var box = $("aMain"); if(!box) return;
+    var kids = lvSortedKids(), done = 0, cnt = {};
+    kids.forEach(function(m){
+      var d = lvPick(m.id) || {};
+      if(lvPickFilled(d)){ done++; cnt[d.plan_mode] = (cnt[d.plan_mode] || 0) + 1; }
+    });
+    var html = '<div class="hd"><div><h2>来程登记</h2><p>生活老师在手机上填写的孩子来程信息汇总；「家长自行送」「高铁太子城接驳车」带具体时间，「其它」为自填内容。</p></div></div>' +
+      lvStatHtml([
+        { label: "营员总数", value: kids.length },
+        { label: "已填写", value: done, tone: "ok" },
+        { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "" }
+      ]) +
+      '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按来程方式统计（只算已填写的 ' + done + " 人；未填写 " + (kids.length - done) + " 人）</p>" +
+      lvModeStatsHtml(LV_PICK_MODES, cnt, lvPickModeName) +
+      '<div class="tblwrap" style="margin-top:12px"><table><thead><tr><th>生活老师</th><th>营员</th><th>房号</th><th>来程时间</th><th>来程方式</th><th>其它内容</th><th>状态</th></tr></thead><tbody>';
+    kids.forEach(function(m){
+      var d = lvPick(m.id) || {};
+      var filled = lvPickFilled(d);
+      var when = d.plan_time ? d.plan_time : "—";
+      var mode = d.plan_mode ? lvPickModeName(d.plan_mode) : "—";
+      html += "<tr><td>" + esc(m.teacher_name || "—") + "</td><td>" + esc(m.name) + "</td><td>" + esc(roomDisplay(m.room_no, m.house)) +
+        "</td><td>" + esc(when) + "</td><td>" + esc(mode) + '</td><td class="wrap">' + esc(d.plan_other || "") +
+        '</td><td><span class="tag ' + (filled ? "ok" : "") + '">' + (filled ? "已填" : "未填") + "</span></td></tr>";
+    });
+    html += "</tbody></table></div>";
+    box.innerHTML = html;
+  }catch(e){
+    if(curTab === "mentor_pickup"){
+      var b = $("aMain");
+      if(b) b.innerHTML = '<div class="hd"><div><h2>来程登记</h2></div></div><div class="note bad">读取失败：' + esc(e.message || "网络异常") + "</div>";
     }
   }
 }

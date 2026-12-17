@@ -460,7 +460,9 @@ async function audit(action, target, beforeVal, afterVal){
       action: action,
       target: target || "",
       before_val: beforeVal == null ? null : beforeVal,
-      after_val: afterVal == null ? null : afterVal
+      after_val: afterVal == null ? null : afterVal,
+      /* 迭代 46：自托管 SQLite 不会自动补时间，客户端自己写 at_time，否则操作日志的时间列显示「—」 */
+      at_time: new Date().toISOString()
     }]);
   }catch(e){ /* 日志写失败不影响主流程 */ }
 }
@@ -988,11 +990,17 @@ function tqRoomsOf(teacherName){
     return r;
   });
 }
-/* 生活老师端 + 后台预览共用的只读卡片渲染 */
+/* 生活老师端 + 后台预览共用的只读卡片渲染
+   迭代 46：教练、教练联系方式固定排在每个孩子所有字段（含备注）最后；
+   营员手机号、教练联系方式可点击直接拨号（tel: 链接） */
+var TQ_LAST_FIELDS = { coach: 1, coach_phone: 1 };
+var TQ_TEL_FIELDS = { kid_phone: 1, coach_phone: 1 };
 function tqRoomCardsHtml(teacherName, fields, opt){
   opt = opt || {};
   fields = fields || [];
   var defs = fields.map(tqFieldDef).filter(function(x){ return !!x; });
+  defs = defs.filter(function(d){ return !TQ_LAST_FIELDS[d.key]; })
+    .concat(defs.filter(function(d){ return !!TQ_LAST_FIELDS[d.key]; }));
   var hasName = fields.indexOf("name") >= 0;
   if(!defs.length){
     return '<div class="tqempty"><b>管理员还没有勾选可查看的信息</b><span>请到后台「导师类 → 导师房间查询」勾选字段并保存，这里才会显示内容。</span></div>';
@@ -1013,7 +1021,12 @@ function tqRoomCardsHtml(teacherName, fields, opt){
         if(d.key === "name") return;
         var v = tqAttr(m, d.key);
         if(tqBlank(v)) return;
-        items += '<div class="tqitem"><span class="tql">' + esc(d.label) + '</span><span class="tqv">' + esc(v) + "</span></div>";
+        var vh = esc(v);
+        if(TQ_TEL_FIELDS[d.key]){
+          var tel = String(v).replace(/[^0-9+]/g, "");
+          if(tel) vh = '<a class="tqtel" href="tel:' + esc(tel) + '" title="点击拨号">' + esc(v) + "</a>";
+        }
+        items += '<div class="tqitem"><span class="tql">' + esc(d.label) + '</span><span class="tqv">' + vh + "</span></div>";
       });
       if(!items) html += "</div>";
       else html += '<div class="tqitems' + (hasName ? "" : " noname") + '">' + items + "</div></div>";

@@ -1,8 +1,9 @@
 /* ============================================================
    查房系统 · 报到数据层
-   生活老师登记「到 / 没到」，后台看总览，队长端只看不改。
+   生活老师登记「到 / 没到」，后台看总览，队长端只看 + 可清空点错的。
    口径：一期一个孩子只留一条（period_id + member_id 唯一），
    改状态是覆盖这一条，不按天留历史。
+   迭代 46 起三种状态：已到达并录公安网（锁定）/ 已到达未录公安网 / 未到达（填预计时间）。
    云端表 fy_arrivals，字段和查房记录一样扁平，方便以后导出。
    ============================================================ */
 
@@ -131,6 +132,7 @@ function normArr(r){
   return {
     id: r.id,
     status: r.status || "pending",
+    police: r.police == null ? "" : String(r.police),
     etaDate: String(r.eta_date || "").slice(0, 10),
     etaTime: r.eta_time || "",
     note: r.note || "",
@@ -147,15 +149,58 @@ function arrMember(mid){
   return null;
 }
 
-/* ---------- 写一条（一期一人一条，有就覆盖） ---------- */
+/* ---------- 报到状态口径（迭代 46 起三选一） ----------
+   数据仍是 status = "arrived" / "pending"，到达时多一列 police：
+     police = "1" → 已到达并录公安网（锁定，不能再改成其他状态）
+     police = "0" → 已到达未录公安网（只能改成「已到达并录公安网」，不能改成未到达）
+     status = "pending" → 未到达（要填预计时间；营员来了之后可以改成上面任意一种）
+   老数据 arrived 但没有 police 值的，按「已到达未录公安网」处理 */
+function arrIsArrived(a){ return !!(a && a.status === "arrived"); }
+function arrIsPolice(a){ return !!(a && a.status === "arrived" && String(a.police || "") === "1"); }
+function arrStateKey(a){
+  if(!a) return "";
+  if(a.status === "pending") return "pending";
+  if(a.status === "arrived") return arrIsPolice(a) ? "arrived_police" : "arrived_nopolice";
+  return "";
+}
+var ARR_STATE_NAMES = {
+  "": "未登记",
+  pending: "未到达",
+  arrived_nopolice: "已到达未录公安网",
+  arrived_police: "已到达并录公安网"
+};
+function arrStateName(a){
+  if(typeof a === "string") return ARR_STATE_NAMES[a] || a;
+  return ARR_STATE_NAMES[arrStateKey(a)] || "未登记";
+}
+function arrStateShort(a){
+  var k = arrStateKey(a);
+  return k === "arrived_police" ? "已录公安网" : k === "arrived_nopolice" ? "已到·未录" : (k === "pending" ? "未到" : "未登记");
+}
+/* 当前状态 cur 能不能改成 pick（arrived_police / arrived_nopolice / pending） */
+function arrCanPick(cur, pick){
+  var k = arrStateKey(cur);
+  if(!k || k === "pending") return true;
+  if(k === "arrived_nopolice") return pick === "arrived_nopolice" || pick === "arrived_police";
+  return pick === "arrived_police";   /* 已录公安网：锁定，绝对不能再改 */
+}
+
+/* ---------- 写一条（一期一人一条，有就覆盖；状态流转在这里强制校验） ---------- */
 async function setArrival(mid, patch, actor){
   var m = arrMember(mid);
   if(!m) throw new Error("找不到这个孩子");
   if(PERIOD.ro) throw new Error("这是往期存档，只能看不能改");
   if(actor && !canEditKid(actor, m)) throw new Error("这个孩子不在你名下，改不了");
   var cur = DB.arrivals[mid] || null;
-  var nowIso = new Date().toISOString();
   var arrived = patch.status === "arrived";
+  var police = arrived ? ((patch.police === "1" || patch.police === true || patch.police === "true") ? "1" : "0") : "";
+  var nextKey = !arrived ? "pending" : (police === "1" ? "arrived_police" : "arrived_nopolice");
+  var curKey = arrStateKey(cur);
+  if(curKey && !arrCanPick(cur, nextKey)){
+    if(curKey === "arrived_police") throw new Error("已到达并录公安网，不能再改成其他状态");
+    throw new Error("已到达未录公安网，不能改成未到达（只能改成已到达并录公安网）");
+  }
+  var nowIso = new Date().toISOString();
 
   var row = {
     id: "ar-" + PERIOD.id + "-" + mid,
@@ -165,6 +210,7 @@ async function setArrival(mid, patch, actor){
     room_no: m.room_no || "",
     house: m.house || "",
     status: patch.status,
+    police: police,
     eta_date: arrived ? null : (patch.etaDate || null),
     eta_time: arrived ? "" : (patch.etaTime || ""),
     note: patch.note || "",
@@ -177,19 +223,44 @@ async function setArrival(mid, patch, actor){
   await TB("fy_arrivals").upsert([row], { onConflict: "id" });
   DB.arrivals[mid] = normArr(row);
   audit("arrive.set", m.name + " · " + (m.room_no || "未分房"),
-    cur ? { status: cur.status, eta: cur.etaDate ? cur.etaDate + " " + cur.etaTime : "", note: cur.note } : null,
-    { status: row.status, eta: row.eta_date ? row.eta_date + " " + row.eta_time : "", note: row.note });
+    cur ? { status: cur.status, police: cur.police || "", stateName: arrStateName(cur), eta: cur.etaDate ? cur.etaDate + " " + cur.etaTime : "", note: cur.note } : null,
+    { status: row.status, police: police, stateName: arrStateName(row), eta: row.eta_date ? row.eta_date + " " + row.eta_time : "", note: row.note });
   return DB.arrivals[mid];
+}
+
+/* ---------- 清空报到状态（迭代 46：队长端点错时可清空，回到「未登记」由生活老师重新登记） ---------- */
+async function clearArrival(mid, actor){
+  var m = arrMember(mid);
+  if(!m) throw new Error("找不到这个孩子");
+  if(PERIOD.ro) throw new Error("这是往期存档，只能看不能改");
+  if(actor){
+    if(actor.role === "leader"){
+      if(String(m.leader_name || "").trim() !== String(actor.bind_key || actor.name || "").trim())
+        throw new Error("这个孩子不在你队里，清空不了");
+    }else if(actor.role !== "admin" && actor.role !== "teacher" && !(actor.role === "staff" && can("arrive.manage"))){
+      throw new Error("没有清空报到状态的权限");
+    }
+  }
+  var cur = DB.arrivals[mid] || null;
+  if(!cur) throw new Error("这个孩子还没有报到记录");
+  await TB("fy_arrivals").update({ deleted: true }).eq("id", cur.id);
+  delete DB.arrivals[mid];
+  audit("arrive.clear", m.name + " · " + (m.room_no || "未分房"),
+    { status: cur.status, police: cur.police || "", stateName: arrStateName(cur), eta: cur.etaDate ? cur.etaDate + " " + cur.etaTime : "", note: cur.note }, null);
+  return true;
 }
 
 /* ---------- 统计 ---------- */
 function tally(list){
-  var r = { total: 0, arrived: 0, pending: 0, none: 0, over: 0, rate: 0 };
+  var r = { total: 0, arrived: 0, police: 0, nopolice: 0, pending: 0, none: 0, over: 0, rate: 0 };
   (list || []).forEach(function(m){
     r.total++;
     var a = DB.arrivals[m.id];
     if(!a) r.none++;
-    else if(a.status === "arrived") r.arrived++;
+    else if(a.status === "arrived"){
+      r.arrived++;
+      if(arrIsPolice(a)) r.police++; else r.nopolice++;
+    }
     else {
       r.pending++;
       if(etaOverdue(a)) r.over++;
