@@ -928,7 +928,7 @@ async function renderWageAdmin(){
     var box = $("aMain"); if(!box) return;
     var ym = lvCurMonth();
     var staff = lvStaffList(), days = lvMonthDays(ym), map = lvWageMap(ym);
-    var html = '<div class="hd"><div><h2>工资查询</h2><p>工资以「月」为单位：左边是人员姓名、身份、联系方式（系统读取，抓不到的可以在格子里手填，保存后记住）；后面按整月的每一天填白天 / 夜间工资（元），填完点「确定保存」，以后可随时再改。后勤人员后续加入。</p></div>' +
+    var html = '<div class="hd"><div><h2>工资查询</h2><p>工资以「月」为单位：左边是人员姓名、身份、联系方式（生活老师自动读取名单/分房表里的电话；队长、只带「不住宿」走读生的老师名单里没有电话时，直接在「可填」格子里填手机号，点「确定保存」后会记住，导出也会带上）；后面按整月的每一天填白天 / 夜间工资（元），填完点「确定保存」，以后可随时再改。后勤人员后续加入。</p></div>' +
       '<button class="btn primary sm2" id="wgSaveTop">确定保存</button></div>' +
       '<div class="wgbar">' +
         '<button type="button" class="btn sm" data-wgmon="-1">‹ 上月</button>' +

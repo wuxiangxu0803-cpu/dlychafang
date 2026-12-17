@@ -826,11 +826,38 @@ async function commitRichSync(){
         byName[rec.name] = nm; added++;
       }
     }
+    /* 迭代 47：名单里的「生活老师联系方式」也写进 fy_staff（含只带「不住宿」走读生、没有房间行的老师），
+       工资页/导出才抓得到电话；人工在工资页填过的电话不覆盖（updated_by 不是「名单同步」的保留） */
+    var tPh = {};
+    R.rows.forEach(function(rec){
+      var tn = String(rec.teacher_name || "").trim();
+      var tp = String(rec.teacher_phone || "").trim();
+      if(tn && tp) tPh[tn] = tp;
+    });
+    var stUp = 0;
+    var tKeys = Object.keys(tPh);
+    if(tKeys.length){
+      var stOld = {};
+      try{ (await sel("fy_staff") || []).forEach(function(x){ if(x && x.id) stOld[x.id] = x; }); }catch(e){}
+      var stNow = new Date().toISOString();
+      var stRows = [];
+      tKeys.forEach(function(tn){
+        var old = stOld[tn];
+        var oldPh = old ? String(old.phone || "").trim() : "";
+        if(old && oldPh === tPh[tn] && String(old.updated_by || "") === "名单同步") return;
+        if(old && oldPh !== "" && String(old.updated_by || "") !== "名单同步") return;
+        stRows.push({ id: tn, name: tn, role: (old && old.role) || "teacher", phone: tPh[tn], updated_at: stNow, updated_by: "名单同步" });
+      });
+      if(stRows.length){
+        await TB("fy_staff").upsert(stRows, { onConflict: "id" });
+        stUp = stRows.length;
+      }
+    }
     await audit("roster.sync", PERIOD.id,
       { members: DB.members.length },
       { fileName: R.fileName, matched: R.matched, updated: updates, added: added,
         baseChanged: R.changed, extraUpdated: R.extraChanged, roomsUpdated: roomsUpd, roomsAdded: roomsAdd,
-        duplicates: R.dups.length, recordsDeleted: 0 });
+        duplicates: R.dups.length, recordsDeleted: 0, staffPhones: stUp });
     await loadData();
     try{ await loadArrivals(); }catch(e){}
     IMPORT.rich = null;
@@ -840,6 +867,7 @@ async function commitRichSync(){
       "匹配现有 " + R.matched + " 人（更新档案 " + updates + " 条，其中基础字段变化 " + R.changed + " 人）" +
       (added ? "，新增 " + added + " 人" : "") +
       (roomsUpd ? "，更新房间 " + roomsUpd + " 间" : "") + (roomsAdd ? "，新增房间 " + roomsAdd + " 间" : "") +
+      (stUp ? "，同步老师电话 " + stUp + " 个" : "") +
       "。<br><b>没有删除或软删任何查房记录、报到记录、换房流水、房间问题。</b><br>" +
       "营员的编号、识别码、队长都保持原样。</div>" +
       '<div class="bar"><button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'mentor_rooms\')">去设「导师房间查询」字段</button>' +
