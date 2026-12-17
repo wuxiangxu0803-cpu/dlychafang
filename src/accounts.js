@@ -520,6 +520,7 @@ var AUD_ACT = {
   "roster.sync": "安全同步分房表",
   "tq.save": "导师查询字段设置",
   "leave.plan": "填写返程方式",
+  "pickup.save": "填写来程方式",
   "leave.mark": "登记离营",
   "wage.save": "保存工资表",
   "room.assign": "校准房号",
@@ -534,6 +535,7 @@ var AUD_ACT = {
   "account.bulk": "批量建号",
   "account.bulkTeacher": "批量建生活老师",
   "arrive.set": "登记报到",
+  "arrive.clear": "清空报到状态",
   "check.clear": "清空记录",
   "export.data": "导出表格",
   "room.move": "调整房间",
@@ -557,7 +559,7 @@ var AUD_ACT = {
 function auditLabel(a){ return AUD_ACT[a] || a || "—"; }
 function auditSrc(r){
   var a = String(r.action || "");
-  if(a.indexOf("ld.") === 0 || a === "arrive.set") return "leader";
+  if(a.indexOf("ld.") === 0 || a === "arrive.set" || a === "arrive.clear") return "leader";
   if(a === "login"){
     var av = r.after_val || {};
     return (av.where === "手机端" || av.role === "leader") ? "leader" : "admin";
@@ -605,6 +607,8 @@ function auditBrief(r){
   if(act === "tq.save") return "生活老师可见字段 " + ((a.fields || []).length) + " 项";
   if(act === "leave.plan") return "离开时间 " + (a.plan_time || "—") + " · " + (a.plan_modeName || a.plan_mode || "") +
     (a.plan_other ? "：" + a.plan_other : "");
+  if(act === "pickup.save") return "来程方式 " + (a.plan_modeName || a.plan_mode || "") +
+    (a.plan_time ? " · " + a.plan_time : "") + (a.plan_other ? "：" + a.plan_other : "");
   if(act === "leave.mark") return "记为已离营" + (a.by ? " · 登记人 " + a.by : "");
   if(act === "wage.save") return "保存工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人 × " + (a.days || 0) + " 天 / " + (a.rows || 0) + " 格）";
   if(act === "transfer.manage" || act === "transfer.create")
@@ -625,10 +629,12 @@ function auditBrief(r){
   if(act === "account.bulk") return "批量建 " + (a.created || 0) + " 个账号";
   if(act === "account.bulkTeacher") return "批量建 " + (a.created || 0) + " 个生活老师账号（报到）";
   if(act === "arrive.set"){
-    var arrSt = (a.status === "arrived") ? "已到达" :
-      (a.eta ? "未到 · 预计 " + a.eta : "未到（没填预计）");
+    var arrSt = (a.status === "arrived")
+      ? (String(a.police || "") === "1" ? "已到达并录公安网" : "已到达未录公安网")
+      : (a.eta ? "未到达 · 预计 " + a.eta : "未到达（没填预计）");
     return arrSt + (a.note ? " · " + a.note : "");
   }
+  if(act === "arrive.clear") return "清空报到状态" + (b.stateName ? "（原 " + b.stateName + "）" : "");
   if(act === "check.clear") return "清空 " + (a.day ? md(a.day) + " " : "") + "的查房记录" +
     (a.count ? "（" + a.count + " 条）" : "");
   if(act.indexOf("status.") === 0 || act.indexOf("note.") === 0 || act.indexOf("rkind.") === 0) return r.target || "—";
@@ -670,7 +676,12 @@ async function auditBoot(){
     if(q && typeof q.order === "function") q = q.order("at_time", { ascending: false });
     if(q && typeof q.limit === "function") q = q.limit(AUD_FETCH);
     var rows = rowsOf(await q);
-    rows.sort(function(a, b){ return String(b.at_time).localeCompare(String(a.at_time)); });
+    /* 迭代 46：新日志是 UTC ISO，老日志带 +08:00，按真实时间排（解析不了的排最后） */
+    rows.sort(function(a, b){
+      var ta = new Date(a.at_time || 0).getTime(), tb = new Date(b.at_time || 0).getTime();
+      ta = isNaN(ta) ? 0 : ta; tb = isNaN(tb) ? 0 : tb;
+      return tb - ta;
+    });
     AUD.all = rows; AUD.err = ""; AUD.loaded = true;
   }catch(e){
     AUD.all = []; AUD.err = e.message || "网络异常"; AUD.loaded = true;
@@ -686,7 +697,12 @@ function paintAudit(){
   var today = auditToday();
   var nLead = all.filter(function(r){ return auditSrc(r) === "leader"; }).length;
   var nAdmin = all.length - nLead;
-  var nToday = all.filter(function(r){ return String(r.at_time || "").slice(0, 10) === today; }).length;
+  /* 迭代 46：at_time 现在由客户端写 ISO（UTC）；统计「今日动作」要按本地日期换算，不能直接切字符串 */
+  var nToday = all.filter(function(r){
+    var s = String(r.at_time || ""), d = new Date(s);
+    if(!isNaN(d.getTime())) s = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+    return s.slice(0, 10) === today;
+  }).length;
   var people = {};
   all.forEach(function(r){ if(r.account_name) people[r.account_name] = 1; });
 

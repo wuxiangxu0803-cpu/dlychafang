@@ -72,13 +72,13 @@ function leaderBoot(){
   startPoll();
 }
 
-/* 顶部两个按钮：查房 / 报到。上次停在哪个，下次进来还是哪个 */
+/* 顶部五个按钮（迭代 46）：查房 / 报到 / 来程 / 返程 / 工资。上次停在哪个，下次进来还是哪个 */
 function ldTabPick(){
   var t = "";
   try{ t = sessionStorage.getItem(LD_TAB_KEY) || ""; }catch(e){}
-  var mh = String(location.hash || "").match(/tab=(check|arrive|wage)/);
+  var mh = String(location.hash || "").match(/tab=(check|arrive|pickup|return|wage)/);
   if(mh) t = mh[1];
-  return t === "arrive" ? "arrive" : (t === "wage" ? "wage" : "check");
+  return ["arrive", "pickup", "return", "wage"].indexOf(t) >= 0 ? t : "check";
 }
 function paintLdSeg(){
   var seg = $("ldSeg");
@@ -105,6 +105,9 @@ function wireLdSeg(){
     renderLeader();
     window.scrollTo(0, 0);
     if(k === "wage" && typeof lvLoadWages === "function") lvLoadWages(true).then(function(){ if(LD.tab === "wage") renderLeader(); }).catch(function(){});
+    else if(k === "pickup" && typeof lvLoadPicks === "function") lvLoadPicks(true).then(function(){ if(LD.tab === "pickup") renderLeader(); }).catch(function(){});
+    else if(k === "return" && typeof lvLoadDeps === "function") lvLoadDeps(true).then(function(){ if(LD.tab === "return") renderLeader(); }).catch(function(){});
+    else if(k === "arrive" && typeof loadArrivals === "function") loadArrivals().then(function(){ if(LD.tab === "arrive") renderLeader(); }).catch(function(){});
   };
 }
 
@@ -219,6 +222,10 @@ async function ldRefresh(first){
     LD.syncTxt = "已同步 " + hhmm(new Date().toISOString()) + (moved ? " · 名单有变" : "");
     if(LD.pending.length) await flushPending();
   }
+  /* 报到状态（后台/老师改完要及时看到）；来程 / 返程页签顺手刷新各自数据 */
+  try{ await loadArrivals(); }catch(e){}
+  if(LD.tab === "pickup" && typeof lvLoadPicks === "function"){ try{ await lvLoadPicks(true); }catch(e){} }
+  if(LD.tab === "return" && typeof lvLoadDeps === "function"){ try{ await lvLoadDeps(true); }catch(e){} }
   renderLeader();
 }
 
@@ -346,6 +353,8 @@ function renderLeader(){
   if(!LD.ready){ leaderBoot(); return; }
   if(!LD.rooms.length) return renderLeaderEmpty();
   if(LD.tab === "arrive") return renderLeadArrive();
+  if(LD.tab === "pickup") return renderLeadPickup();
+  if(LD.tab === "return") return renderLeadReturn();
   if(LD.tab === "wage") return renderLeadWage();
 
   var p = ldProgress();
@@ -430,9 +439,9 @@ function renderLeader(){
 }
 
 /* ============================================================
-   报到 tab —— 只读
-   队长看自己负责的每间房：生活老师是谁、哪些孩子到了、没到的预计几点。
-   登记是生活老师做的，这里不给按钮，点了也只弹一句提示。
+   报到 tab —— 只看 + 可清空点错的
+   队长看自己负责的每间房：生活老师是谁、哪些孩子到了（已录 / 未录公安网）、没到的预计几点。
+   登记是生活老师做的，队长不能改；但老师点错了，队长可以点「清空」退回「未登记」。
    ============================================================ */
 function renderLeadArrive(){
   var box = $("ldBody");
@@ -441,6 +450,7 @@ function renderLeadArrive(){
   var s = tally(LD.kids);
   if($("ldCnt")){
     $("ldCnt").textContent = "已到 " + s.arrived + " / " + s.total +
+      (s.arrived ? " · 已录公安网 " + s.police : "") +
       (s.pending ? " · 未到 " + s.pending : "") + (s.none ? " · 没登记 " + s.none : "");
   }
   if($("ldBar")){
@@ -459,7 +469,7 @@ function renderLeadArrive(){
     }
   }
 
-  var html = '<p class="lday">' + esc(LD.day) + " · 报到状态只看不改，登记是生活老师做的</p>";
+  var html = '<p class="lday">' + esc(LD.day) + " · 报到状态：队长可清空点错的，不能修改；登记是生活老师做的</p>";
   if(ARR.err){
     html += '<div class="lprev"><span class="tag bad">报到数据读不出来</span>' +
       '<span class="sub">' + esc(ARR.err) + "，切到别处再切回来会重新读</span></div>";
@@ -469,10 +479,11 @@ function renderLeadArrive(){
   }else if(s.arrived === s.total){
     html += '<div class="lprev" style="background:var(--ok-soft);border-color:#CBE8DC">' +
       '<span class="tag ok">全到齐</span><span class="sub" style="color:var(--ok)">你这 ' +
-      s.total + " 个孩子都登记到了</span></div>";
+      s.total + " 个孩子都登记到了（已录公安网 " + s.police + " 人）</span></div>";
   }else{
     html += '<div class="lprev"><span class="tag warn">还差 ' + (s.pending + s.none) + " 人</span>" +
-      '<span class="sub">未到 ' + s.pending + (s.over ? "（超时 " + s.over + "）" : "") +
+      '<span class="sub">已到 ' + s.arrived + (s.arrived ? "（已录公安网 " + s.police + "）" : "") +
+      " · 未到 " + s.pending + (s.over ? "（超时 " + s.over + "）" : "") +
       (s.none ? " · 没登记 " + s.none : "") + "，催生活老师登记</span></div>";
   }
 
@@ -488,15 +499,17 @@ function renderLeadArrive(){
     r.kids.forEach(function(m){ html += ldArriveRow(m); });
     html += "</div>";
   });
-  html += '<p class="hint" style="text-align:center;margin:18px 12px 0">队长只看不改。' +
-    "有孩子没到，直接找这间房的生活老师或管理员。</p>";
+  html += '<p class="hint" style="text-align:center;margin:18px 12px 0">队长只看不改；生活老师点错了，点孩子右边的「清空」会回到「未登记」，再由生活老师重新登记。' +
+    "已到达并录公安网的状态生活老师也不能再改。</p>";
   box.innerHTML = html;
 
   box.onclick = function(e){
     var t = e.target;
-    while(t && t !== box && !(t.getAttribute && t.getAttribute("data-kid"))) t = t.parentNode;
+    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-clr") || t.getAttribute("data-kid")))) t = t.parentNode;
     if(!t || t === box) return;
-    toast("报到状态只有生活老师能改，你只能看", "");
+    var clr = t.getAttribute("data-clr");
+    if(clr) return ldAskClear(clr, t);
+    if(t.getAttribute("data-kid")) toast("报到状态只有生活老师能改；点错的可以点右边的「清空」", "");
   };
 }
 
@@ -508,21 +521,52 @@ function ldArriveRow(m){
   if(a && a.status === "pending"){
     bits.push(a.etaDate ? ("预计 " + etaText(a) + (etaOverdue(a) ? " · 已超时" : "")) : "没填预计到达时间");
   }
+  if(a && a.status === "arrived" && !arrIsPolice(a)) bits.push("还没录公安网");
   if(a && a.note) bits.push(a.note);
   if(a && a.byName) bits.push(a.byName + " 登记 · " + relText(a.firstAt || a.atTime));
 
-  var badge = !a
-    ? '<span class="st">未登记</span>'
-    : (a.status === "arrived"
-        ? '<span class="st ok">已到 ' + hhmm(a.firstAt || a.atTime) + "</span>"
-        : '<span class="st ' + (etaOverdue(a) ? "sick" : "mood") + '">' +
-          (etaOverdue(a) ? "超时未到" : "未到") + "</span>");
+  var badge;
+  if(!a){
+    badge = '<span class="st">未登记</span>';
+  }else if(a.status === "arrived"){
+    badge = arrIsPolice(a)
+      ? '<span class="st ok">已录公安网 ' + hhmm(a.firstAt || a.atTime) + "</span>"
+      : '<span class="st mood">已到·未录 ' + hhmm(a.firstAt || a.atTime) + "</span>";
+  }else{
+    badge = '<span class="st ' + (etaOverdue(a) ? "sick" : "mood") + '">' +
+      (etaOverdue(a) ? "超时未到" : "未到") + "</span>";
+  }
 
   return '<div class="lkid ro' + cls + '" data-kid="' + esc(m.id) + '">' +
     '<span class="nm">' + esc(m.name) + "</span>" +
     '<span class="meta">' + esc(m.code || pad3(m.seq)) + "</span>" +
     (bits.length ? '<span class="rsub">' + esc(bits.join(" · ")) + "</span>" : "") +
-    badge + "</div>";
+    badge +
+    (a ? '<button type="button" class="ldclr" data-clr="' + esc(m.id) + '">清空</button>' : "") +
+    "</div>";
+}
+
+/* 队长清空某个孩子的报到状态（老师点错时用）：二次确认 → 软删该条 → 回到「未登记」 */
+async function ldAskClear(mid, btn){
+  var m = LD.byId[mid];
+  if(!m) return;
+  var a = DB.arrivals[mid];
+  if(!a) return toast("这个孩子现在没有报到记录", "");
+  var ok = window.confirm("清空「" + m.name + "」的报到状态？\n\n当前状态：" + arrStateName(a) +
+    "\n清空后回到「未登记」，由生活老师重新登记。");
+  if(!ok) return;
+  if(btn){ btn.disabled = true; btn.textContent = "清空中…"; }
+  LD.busy = true;
+  try{
+    await clearArrival(mid, auth.me);
+    LD.syncTxt = "已清空报到状态 · " + hhmm(new Date().toISOString());
+    toast("已清空 · " + m.name + " 回到未登记", "ok");
+  }catch(e){
+    toast("清空失败：" + (e.message || "网络异常"), "bad");
+    if(btn){ btn.disabled = false; btn.textContent = "清空"; }
+  }
+  LD.busy = false;
+  renderLeader();
 }
 
 function wireLeaderBody(){

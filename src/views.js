@@ -90,6 +90,7 @@ var NAV = [
   { g: "mentor", t: "导师类", items: [
     { k: "mentor_rooms",  t: "导师房间查询" },
     { k: "arrivals",      t: "报到登记",     perm: "arrive.view" },
+    { k: "mentor_pickup", t: "来程登记" },
     { k: "mentor_leave",  t: "离营登记" },
     { k: "mentor_return", t: "返程方式" }
   ] },
@@ -404,7 +405,7 @@ function renderTab(){
     progress: viewProgress, transfer: viewTransfer, accounts: viewAccounts, statuses: viewStatuses,
     switches: viewSwitches, export: viewExport, audit: viewAudit,
     mentor_rooms: viewMentorRooms, mentor_leave: viewLeaveAdmin, mentor_return: viewReturnAdmin,
-    wages: viewWageAdmin
+    mentor_pickup: viewPickupAdmin, wages: viewWageAdmin
   }[curTab] || viewOverview;
   if(curTab === "mentor_rooms") TQ.draft = null;
   box.innerHTML = (PERIOD.ro ? roBar() : "") + fn();

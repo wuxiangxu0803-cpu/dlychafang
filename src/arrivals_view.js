@@ -163,9 +163,9 @@ function teacherBoot(){
   startTPoll();
 }
 
-/* 生活老师端五个页签（迭代 45 调整顺序）：房间查询 / 报到登记 / 返程方式 / 离营登记 / 工资查询 */
+/* 生活老师端六个页签（迭代 46）：房间 / 来程 / 报到 / 返程 / 离营 / 工资（按钮文字见 shell.html #tSeg） */
 var T_TAB_KEY = "fy_teacher_tab";
-var T_TABS = ["rooms", "arrive", "return", "leave", "wage"];
+var T_TABS = ["rooms", "pickup", "arrive", "return", "leave", "wage"];
 function tTabPick(){
   var t = "";
   try{ t = sessionStorage.getItem(T_TAB_KEY) || ""; }catch(e){}
@@ -198,7 +198,7 @@ function wireTSeg(){
     renderTeacher();
     window.scrollTo(0, 0);
     if(k === "rooms") tRoomReload();
-    else if(k === "return" || k === "leave" || k === "wage") tTabReload(k);
+    else if(k === "pickup" || k === "return" || k === "leave" || k === "wage") tTabReload(k);
   };
 }
 /* 非「报到」页签：拉最新名单与当前页数据（换房后自动增减；管理员改完也能及时看到） */
@@ -209,6 +209,7 @@ function tTabReload(kind){
     T.kids = DB.members.filter(function(m){ return String(m.teacher_name || "").trim() === bind; });
     T.rooms = roomsOfTeacher(bind);
     if(kind === "wage") return lvLoadWages(true);
+    if(kind === "pickup") return lvLoadPicks(true);
     if(kind === "rooms") return null;
     return lvLoadDeps(true);
   }).then(function(){
@@ -283,6 +284,7 @@ function paintTStats(){
   }
   if($("tSync")){
     var parts = ["共 " + s.total + " 人", "已到 " + s.arrived];
+    if(s.arrived) parts.push("已录公安网 " + s.police);
     if(s.pending) parts.push("未到 " + s.pending + (s.over ? "（" + s.over + " 人已超时）" : ""));
     if(s.none) parts.push("没登记 " + s.none);
     $("tSync").textContent = parts.join(" · ");
@@ -297,8 +299,11 @@ function tBadge(m){
   if(a.status === "arrived"){
     var t = hhmm(a.firstAt || a.atTime);
     var upd = a.firstAt && a.atTime && String(a.atTime) !== String(a.firstAt);
-    return '<span class="tst arrived" title="' + (upd ? "最后修改 " + hhmm(a.atTime) : "首次登记 " + t) + '">已到 ' + t +
-      (upd ? " ·改" : "") + "</span>";
+    var pol = arrIsPolice(a);
+    var tip = (pol ? "已到达并录公安网" : "已到达未录公安网") + " · " +
+      (upd ? "最后修改 " + hhmm(a.atTime) : "首次登记 " + t);
+    return '<span class="tst ' + (pol ? "arrived" : "nopol") + '" title="' + tip + '">' +
+      (pol ? "已录公安网 " : "已到·未录 ") + t + (upd ? " ·改" : "") + "</span>";
   }
   return '<span class="tst pending' + (etaOverdue(a) ? " over" : "") + '">未到</span>';
 }
@@ -325,6 +330,7 @@ function renderTeacher(){
   var box = $("tBody");
   if(!box) return;
   if(T.tab === "rooms") return renderTeacherRooms();
+  if(T.tab === "pickup") return renderTeacherPickup();
   if(T.tab === "return") return renderTeacherReturn();
   if(T.tab === "leave") return renderTeacherLeave();
   if(T.tab === "wage") return renderTeacherWage();
@@ -405,17 +411,17 @@ async function tMarkRoom(no){
   });
   if(!left.length) return toast("这间房都到齐了", "ok");
   if(!window.confirm("把 " + room.label + " 剩下 " + left.length + " 人（" +
-      left.map(function(m){ return m.name; }).join("、") + "）都标为已到达？")) return;
+      left.map(function(m){ return m.name; }).join("、") + "）都标为「已到达未录公安网」？\n（录完公安网后再单独点孩子改成「已到达并录公安网」）")) return;
   var done = 0, fails = [];
   for(var i = 0; i < left.length; i++){
     try{
-      await setArrival(left[i].id, { status: "arrived", etaDate: "", etaTime: "", note: "" }, auth.me);
+      await setArrival(left[i].id, { status: "arrived", police: "0", etaDate: "", etaTime: "", note: "" }, auth.me);
       done++;
     }catch(e){ fails.push(left[i].name); }
   }
   renderTeacher();
   if(fails.length) toast("登记了 " + done + " 人，" + fails.length + " 人失败（" + fails.join("、") + "）", "bad");
-  else toast(done + " 人已标记到达", "ok");
+  else toast(done + " 人已标记到达（未录公安网）", "ok");
 }
 
 /* ---------- 单个孩子 ---------- */
@@ -425,7 +431,7 @@ function tOpenKid(mid){
   if(!m || !canEditKid(auth.me, m)) return toast("这个孩子不在你名下，改不了", "bad");
   var a = DB.arrivals[mid] || null;
   T.sel = mid;
-  T.pick = a ? a.status : "";
+  T.pick = a ? arrStateKey(a) : "";
   T.note = a ? (a.note || "") : "";
   T.etaDate = a && a.etaDate ? a.etaDate : arriveDay();
   T.etaTime = a && a.etaTime ? a.etaTime : "";
@@ -436,6 +442,8 @@ function paintTSheet(m){
   var sh = $("sheet");
   if(!sh) return;
   var a = DB.arrivals[m.id] || null;
+  var curKey = arrStateKey(a);
+  var locked = curKey === "arrived_police";
   var showEta = T.pick === "pending";
   var w = arriveWindow();
   var once = "";
@@ -444,6 +452,7 @@ function paintTSheet(m){
       (a.byName ? " · " + esc(a.byName) : "") +
       (a.atTime && String(a.atTime) !== String(a.firstAt) ? " · 最后修改 " + hhmm(a.atTime) : "") + "</p>";
   }
+  function can(k){ return arrCanPick(a, k); }
 
   sh.innerHTML = '<div class="sheetbox">' +
     '<div class="shhead"><div><b>' + esc(m.name) + "</b>" +
@@ -451,11 +460,15 @@ function paintTSheet(m){
       (m.age ? " · " + esc(m.age) + " 岁" : "") + "</em></div>" +
       '<button class="lk" id="shClose">关闭</button></div>' + once +
     '<div class="stpicks">' +
-      '<button class="stpick' + (T.pick === "arrived" ? " on ok" : "") + '" data-pick="arrived">' +
-        "<b>已到达</b><small>人在营里</small></button>" +
-      '<button class="stpick' + (T.pick === "pending" ? " on warn" : "") + '" data-pick="pending">' +
-        "<b>未到达</b><small>要填预计时间</small></button>" +
+      '<button class="stpick' + (T.pick === "arrived_police" ? " on ok" : "") + '" data-pick="arrived_police"' + (can("arrived_police") ? "" : " disabled") + '>' +
+        "<b>已到达并录公安网</b><small>" + (locked ? "已锁定，不能再改" : "到了，也录了公安网") + "</small></button>" +
+      '<button class="stpick' + (T.pick === "arrived_nopolice" ? " on ok" : "") + '" data-pick="arrived_nopolice"' + (can("arrived_nopolice") ? "" : " disabled") + '>' +
+        "<b>已到达未录公安网</b><small>到了，还没录公安网</small></button>" +
+      '<button class="stpick wide' + (T.pick === "pending" ? " on warn" : "") + '" data-pick="pending"' + (can("pending") ? "" : " disabled") + '>' +
+        "<b>未到达</b><small>" + (can("pending") ? "要填预计到达时间" : "已到达，不能改成未到达") + "</small></button>" +
     "</div>" +
+    (locked ? '<p class="hint" style="margin:12px 0 0;color:var(--ok)">已到达并录公安网：状态已锁定，不能再改成其他选项。</p>' : "") +
+    (curKey === "arrived_nopolice" ? '<p class="hint" style="margin:12px 0 0">已到达未录公安网：只能改成「已到达并录公安网」，不能改成「未到达」。</p>' : "") +
     '<div class="steta' + (showEta ? "" : " hidden") + '" id="tEtaBox">' +
       '<div class="strow">' +
         '<label class="fld"><span>预计到达日期</span><input type="date" id="tEtaDate" min="' + w.min + '" max="' + w.max + '" value="' + esc(T.etaDate) + '"></label>' +
@@ -470,8 +483,9 @@ function paintTSheet(m){
       '<p class="hint">报到一期只登记一次，就在开营当天。预计到达最多填到次日，过了点还没到后台会标红。</p>' +
     "</div>" +
     '<p class="err" id="tErr"></p>' +
-    '<div class="mfoot"><button class="btn" id="shCancel">取消</button>' +
-      '<button class="btn primary" id="tSave">保存</button></div>' +
+    '<div class="mfoot">' + (locked
+      ? '<button class="btn" id="shCancel">关闭</button>'
+      : '<button class="btn" id="shCancel">取消</button><button class="btn primary" id="tSave">保存</button>') + "</div>" +
     "</div>";
   sh.classList.remove("hidden");
 
@@ -483,8 +497,9 @@ function paintTSheet(m){
     if(!t || t === sh) return;
     var pick = t.getAttribute("data-pick");
     if(pick){
+      if(!arrCanPick(a, pick)) return;
       T.pick = pick;
-      if(pick === "arrived") T.etaTime = "";
+      if(pick !== "pending") T.etaTime = "";
       return paintTSheet(m);
     }
     var q = t.getAttribute("data-q");
@@ -522,13 +537,14 @@ function closeTSheet(){
 async function tSaveKid(m){
   var err = $("tErr");
   if(err) err.textContent = "";
-  if(!T.pick){ if(err) err.textContent = "先选「已到达」或「未到达」"; return; }
+  if(!T.pick){ if(err) err.textContent = "先选一个状态"; return; }
 
   var date = $("tEtaDate") ? $("tEtaDate").value : T.etaDate;
   var time = $("tEtaTime") ? $("tEtaTime").value : T.etaTime;
   var note = $("tEtaNote") ? $("tEtaNote").value.trim() : T.note;
+  var isPending = T.pick === "pending";
 
-  if(T.pick === "pending"){
+  if(isPending){
     if(!date){ if(err) err.textContent = "请填预计到达日期"; return; }
     if(!time){ if(err) err.textContent = "请填预计到达时间（几点到）"; return; }
     if(!etaInWindow(date)){
@@ -541,13 +557,16 @@ async function tSaveKid(m){
     }
   }
 
+  var status = isPending ? "pending" : "arrived";
+  var police = T.pick === "arrived_police" ? "1" : (T.pick === "arrived_nopolice" ? "0" : "");
   var btn = $("tSave");
   if(btn){ btn.disabled = true; btn.textContent = "保存中…"; }
   try{
-    await setArrival(m.id, { status: T.pick, etaDate: date, etaTime: time, note: note }, auth.me);
+    await setArrival(m.id, { status: status, police: police, etaDate: date, etaTime: time, note: note }, auth.me);
     closeTSheet();
     renderTeacher();
-    toast(T.pick === "arrived" ? (m.name + " 已到达") : (m.name + " 记为未到，预计 " + mt(date, time)), T.pick === "arrived" ? "ok" : "");
+    toast(isPending ? (m.name + " 记为未到，预计 " + mt(date, time))
+      : (m.name + (police === "1" ? " 已到达并录公安网" : " 已到达未录公安网")), isPending ? "" : "ok");
   }catch(e){
     if(err) err.textContent = "保存失败：" + (e.message || "网络异常");
     if(btn){ btn.disabled = false; btn.textContent = "保存"; }
@@ -573,7 +592,7 @@ function viewArrivals(){
       '<button class="btn sm" id="arReload">刷新</button></div></div>';
 
   html += '<div class="agrid" id="aGrid">' +
-    '<div class="acard2 ok" data-stat="arrived" title="点开看是谁到了"><b id="sArr">0</b><span>已到达</span></div>' +
+    '<div class="acard2 ok" data-stat="arrived" title="点开看是谁到了"><b id="sArr">0</b><span id="sArrLbl">已到达</span></div>' +
     '<div class="acard2 warn" data-stat="pending" title="点开看还没到的是谁"><b id="sPend">0</b><span>未到达</span></div>' +
     '<div class="acard2 bad" data-stat="over" title="点开看超时的是谁"><b id="sOver">0</b><span>过了预计时间还没到</span></div>' +
     '<div class="acard2" data-stat="rate" title="点开看按房间的报到率"><b id="sRate">0%</b><span>报到率</span></div>' +
@@ -624,6 +643,7 @@ function roomCount(){
 function paintArrivals(){
   var all = tally(DB.members);
   if($("sArr")) $("sArr").textContent = all.arrived;
+  if($("sArrLbl")) $("sArrLbl").textContent = "已到达 · 已录公安网 " + all.police;
   if($("sPend")) $("sPend").textContent = all.pending;
   if($("sOver")) $("sOver").textContent = all.over;
   if($("sRate")) $("sRate").textContent = all.rate + "%";
@@ -860,7 +880,10 @@ var AD = { hist: [] };
 function adPill(m){
   var a = DB.arrivals[m.id];
   if(!a) return '<span class="pill none">未登记</span>';
-  if(a.status === "arrived") return '<span class="pill ok">已到 ' + hhmm(a.firstAt || a.atTime) + "</span>";
+  if(a.status === "arrived"){
+    if(arrIsPolice(a)) return '<span class="pill ok">已录公安网 ' + hhmm(a.firstAt || a.atTime) + "</span>";
+    return '<span class="pill b">已到·未录公安网</span>';
+  }
   if(etaOverdue(a)) return '<span class="pill bad">超时未到</span>';
   return '<span class="pill warn">未到</span>';
 }
@@ -889,6 +912,7 @@ function adKidWide(m){
 
   var bits = [];
   if(a && a.status === "arrived"){
+    if(!arrIsPolice(a)) bits.push("还没录公安网");
     if(a.note) bits.push(a.note);
   }else if(a){
     if(a.etaDate) bits.push("预计 " + etaText(a));
@@ -969,7 +993,7 @@ function adRateHtml(){
 }
 
 var STAT_META = {
-  arrived: { t: "已到达", s: "这些人已经到了，时间是首次登记的钟点" },
+  arrived: { t: "已到达", s: "这些人已经到了（含已录公安网与未录公安网），时间是首次登记的钟点" },
   pending: { t: "未到达", s: "已登记预计到达时间、还没到的人（含超时的）" },
   over:    { t: "过了预计时间还没到", s: "按自己填的预计时间算，过了点还没点「已到」" },
   none:    { t: "还没人登记", s: "老师还没给这些孩子登记到达情况" },
@@ -1059,7 +1083,12 @@ function paintADetail(){
       body = adRateHtml();
     }else{
       var list = adStatKids(top.which);
-      body = adListHtml(list, "共 " + list.length + " 人 · 点一行可以进到这间房");
+      var note = "共 " + list.length + " 人 · 点一行可以进到这间房";
+      if(top.which === "arrived"){
+        var pn = list.filter(function(x){ return arrIsPolice(x.a); }).length;
+        note = "共 " + list.length + " 人 · 已录公安网 " + pn + " · 未录公安网 " + (list.length - pn) + " · 点一行可以进到这间房";
+      }
+      body = adListHtml(list, note);
     }
   }
 

@@ -44,7 +44,7 @@ BOOL_COLS = {
 }
 # JSON 列（SQLite 存 TEXT，出参还原成对象）
 JSON_COLS = {"fy_audit": {"before_val", "after_val"}, "fy_members": {"extra"}}
-TABLES = set(BOOL_COLS) | {"fy_stays", "fy_perms", "fy_audit", "fy_departures", "fy_wages", "fy_staff"}
+TABLES = set(BOOL_COLS) | {"fy_stays", "fy_perms", "fy_audit", "fy_departures", "fy_pickups", "fy_wages", "fy_staff"}
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
