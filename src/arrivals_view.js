@@ -163,9 +163,9 @@ function teacherBoot(){
   startTPoll();
 }
 
-/* 生活老师端五个页签：报到登记 / 房间查询 / 返程方式 / 离营登记 / 工资查询 */
+/* 生活老师端五个页签（迭代 45 调整顺序）：房间查询 / 报到登记 / 返程方式 / 离营登记 / 工资查询 */
 var T_TAB_KEY = "fy_teacher_tab";
-var T_TABS = ["arrive", "rooms", "return", "leave", "wage"];
+var T_TABS = ["rooms", "arrive", "return", "leave", "wage"];
 function tTabPick(){
   var t = "";
   try{ t = sessionStorage.getItem(T_TAB_KEY) || ""; }catch(e){}
