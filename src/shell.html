@@ -1,0 +1,108 @@
+<div id="boot">
+  <div class="sp"></div>
+  <p id="bootTxt">正在连接云端…</p>
+</div>
+
+<section id="vLogin" class="view hidden">
+  <div class="authwrap">
+    <div class="acard">
+      <h1 class="brand">查房系统<span id="lgSub">26-2 期 · 12 月 13 日至 18 日</span></h1>
+      <label class="f"><span>账号（你的姓名）</span>
+        <input id="lName" autocomplete="username" autocapitalize="off" autocorrect="off" placeholder="例如：佳佳">
+      </label>
+      <label class="f"><span>密码</span>
+        <input id="lPwd" type="password" autocomplete="current-password" placeholder="请输入密码">
+      </label>
+      <button class="btn primary" id="lGo">登录</button>
+      <p class="err" id="lErr"></p>
+      <p class="hint">第一次登录用管理员给你的初始密码，进来后会要求改成自己的。<br>忘记密码：微信找管理员重置，不用自己找回。</p>
+      <div class="sepline"></div>
+      <p class="hint" id="lgVer">正在读取云端…</p>
+    </div>
+  </div>
+</section>
+
+<section id="vSetPwd" class="view hidden">
+  <div class="authwrap">
+    <div class="acard">
+      <h1 class="brand" id="spTitle">设置你的密码<span id="spSub"></span></h1>
+      <label class="f"><span>新密码（至少 6 位）</span>
+        <input id="spPwd" type="password" autocomplete="new-password" placeholder="6 位以上，建议数字">
+      </label>
+      <label class="f"><span>再输一遍</span>
+        <input id="spPwd2" type="password" autocomplete="new-password" placeholder="两次要一致">
+      </label>
+      <button class="btn primary" id="spGo">设好并进入</button>
+      <p class="err" id="spErr"></p>
+      <p class="hint">设好之后 30 天内再打开不用再登。密码只存在云端，管理员可以重置但看不到原文。</p>
+    </div>
+  </div>
+</section>
+
+<section id="vAdmin" class="view hidden">
+  <div class="shell">
+    <aside class="side">
+      <div class="me"><b id="sWho">—</b><em id="sRole">—</em></div>
+      <nav id="sNav"></nav>
+      <div class="foot"><button class="btn ghost" id="sLogout">退出登录</button></div>
+    </aside>
+    <div class="main">
+      <div id="aMain"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 队长（查房 / 报到） ================= -->
+<section id="vLeader" class="view hidden">
+  <div class="lapp">
+    <header class="lhead">
+      <div class="ltop">
+        <div class="lwho"><b id="ldWho">—</b><em id="ldSub">—</em></div>
+        <button class="lk" id="ldLogout">退出</button>
+      </div>
+      <div class="seg" id="ldSeg">
+        <button data-tab="check" class="on">查房</button>
+        <button data-tab="arrive">报到</button>
+      </div>
+      <div class="lrow">
+        <span class="lcnt" id="ldCnt">0 / 0</span>
+        <div class="lbar"><i id="ldBar"></i></div>
+      </div>
+      <p class="lsync" id="ldSync">正在读取…</p>
+    </header>
+    <div class="lbody" id="ldBody"></div>
+  </div>
+</section>
+
+<!-- ================= 生活老师（登记报到） ================= -->
+<section id="vTeacher" class="view hidden">
+  <div class="lapp">
+    <header class="lhead">
+      <div class="ltop">
+        <div class="lwho"><b id="tWho">—</b><em id="tSub">生活老师</em></div>
+        <button class="lk" id="tLogout">退出</button>
+      </div>
+      <div class="seg" id="tSeg">
+        <button type="button" data-tab="arrive" class="on">报到登记</button>
+        <button type="button" data-tab="rooms">房间查询</button>
+      </div>
+      <div class="tkpis">
+        <div class="tkpi ok"><b id="kArr">0</b><span>已到达</span></div>
+        <div class="tkpi warn"><b id="kPend">0</b><span>未到达</span></div>
+        <div class="tkpi none"><b id="kNone">0</b><span>未登记</span></div>
+      </div>
+      <div class="lrow">
+        <span class="lcnt" id="tCnt">0 / 0</span>
+        <div class="lbar"><i id="tBar"></i></div>
+      </div>
+      <p class="lsync" id="tSync">正在读取…</p>
+      <p class="lsync" id="tNote"></p>
+    </header>
+    <div class="lbody" id="tBody"></div>
+  </div>
+</section>
+
+<div id="sheet" class="hidden"></div>
+<div id="adetail" class="hidden"></div>
+<div id="toast"></div>
+<div id="modal" class="hidden"></div>

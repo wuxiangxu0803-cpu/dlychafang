@@ -1,0 +1,1987 @@
+/* ============================================================
+   查房系统 · 视图层
+   登录 / 强制改密 / 后台骨架 / 导入名单 / 房间
+   ============================================================ */
+var pendingAcc = null;
+
+/* ================= 登录 ================= */
+function loginErr(msg){ $("lErr").textContent = msg || ""; }
+
+async function doLogin(){
+  var name = ($("lName").value || "").trim().replace(/\s/g, "");
+  var pwd = $("lPwd").value || "";
+  var btn = $("lGo");
+  loginErr("");
+  if(!name) return loginErr("请填账号（你的姓名）");
+  if(!pwd) return loginErr("请填密码");
+  btn.disabled = true; btn.textContent = "登录中…";
+  try{
+    var acc = await fetchAccount(name);
+    if(!acc) throw new Error("没有这个账号，先找管理员确认姓名写法");
+    if(acc.active === false) throw new Error("这个账号已停用，找管理员");
+    if(!acc.pwd_set || !acc.hash) throw new Error("账号还没初始化密码，找管理员");
+    var ok;
+    try{
+      ok = await checkPwd(pwd, acc.salt, acc.hash);
+    }catch(e){
+      throw new Error("当前地址不支持安全登录，请用 https 链接打开");
+    }
+    if(!ok){
+      try{ await TB("fy_accounts").upsert([{ id: acc.id, name: acc.name, role: acc.role, fail_count: (acc.fail_count || 0) + 1 }], { onConflict: "id" }); }catch(e){}
+      throw new Error("密码不对。忘了就让管理员重置");
+    }
+    if(acc.must_change){
+      pendingAcc = acc;
+      $("spSub").textContent = " · " + acc.name;
+      $("spPwd").value = ""; $("spPwd2").value = ""; $("spErr").textContent = "";
+      show("vSetPwd");
+      setTimeout(function(){ $("spPwd").focus(); }, 120);
+      return;
+    }
+    await enter(acc, null, true);
+  }catch(e){
+    loginErr(e.message || "登录失败");
+  }finally{
+    btn.disabled = false; btn.textContent = "登录";
+  }
+}
+
+async function doSetPwd(){
+  var a = $("spPwd").value || "", b = $("spPwd2").value || "";
+  var err = $("spErr"), btn = $("spGo");
+  err.textContent = "";
+  if(a.length < 6) return err.textContent = "密码至少 6 位";
+  if(a !== b) return err.textContent = "两次输的密码不一样";
+  if(!pendingAcc) return err.textContent = "会话丢失，请重新登录";
+  btn.disabled = true; btn.textContent = "正在设置…";
+  try{
+    var salt = rndSalt();
+    var h = await hashPwd(a, salt);
+    await TB("fy_accounts").upsert([{
+      id: pendingAcc.id, name: pendingAcc.name, role: pendingAcc.role,
+      salt: salt, hash: h, pwd_set: true, must_change: false,
+      active: true, fail_count: 0
+    }], { onConflict: "id" });
+    var acc = pendingAcc;
+    acc.salt = salt; acc.hash = h; acc.pwd_set = true; acc.must_change = false;
+    pendingAcc = null;
+    toast("密码已设好", "ok");
+    await enter(acc, null, true);
+  }catch(e){
+    err.textContent = "设置失败：" + (e.message || "网络异常");
+  }finally{
+    btn.disabled = false; btn.textContent = "设好并进入";
+  }
+}
+
+/* ================= 后台骨架 ================= */
+/* 左侧菜单：一级可以直接是一个页面（概览 / 操作日志），也可以是一组（带二级） */
+var NAV = [
+  { k: "overview", t: "概览", perm: null },
+  { g: "manage", t: "管理类", items: [
+    { k: "periods",  t: "期管理",      perm: "period.manage" },
+    { k: "import",   t: "导入名单",    perm: "roster.import" },
+    { k: "accounts", t: "账号与权限",  perm: "account.manage" },
+    { k: "statuses", t: "状态与提示词", perm: "status.manage" },
+    { k: "switches", t: "开关控制",    perm: "live.manage" },
+    { k: "export",   t: "导出表格",    perm: "export.data" }
+  ] },
+  { g: "mentor", t: "导师类", items: [
+    { k: "mentor_rooms",  t: "导师房间查询" },
+    { k: "arrivals",      t: "报到登记",     perm: "arrive.view" },
+    { k: "mentor_leave",  t: "离营登记",     soon: "离营当天按导师 / 房间登记孩子离营。" },
+    { k: "mentor_salary", t: "工资查询",     soon: "查看各导师本期的带营补贴与结算明细。" },
+    { k: "mentor_return", t: "返程方式",     soon: "登记孩子的返程方式与车次 / 航班信息。" }
+  ] },
+  { g: "leader", t: "队长类", items: [] },
+  { g: "room", t: "房间类", items: [
+    { k: "rooms",    t: "房间与分房", perm: "room.assign" },
+    { k: "members",  t: "营员名单",   perm: null },
+    { k: "progress", t: "查房进度",   perm: "board.view" },
+    { k: "transfer", t: "换房",       perm: "transfer.manage" }
+  ] },
+  { k: "audit", t: "操作日志", perm: "audit.view" }
+];
+var curTab = "overview";
+
+/* 展平成当前账号能看到的页面列表（给权限判断 / 页内查找用） */
+function visibleTabs(){
+  var out = [];
+  NAV.forEach(function(n){
+    if(n.items){
+      n.items.forEach(function(t){ if(!t.perm || can(t.perm)) out.push(t); });
+    }else if(!n.perm || can(n.perm)){
+      out.push(n);
+    }
+  });
+  return out;
+}
+
+/* 分组展开状态存本地，默认全部展开 */
+var NAV_OPEN_KEY = "fy_nav_open";
+function navOpenMap(){
+  var m = null;
+  try{ m = JSON.parse(localStorage.getItem(NAV_OPEN_KEY) || "null"); }catch(e){}
+  return (m && typeof m === "object") ? m : {};
+}
+function navIsOpen(g){ return navOpenMap()[g] !== false; }
+function setNavOpen(g, on){
+  var m = navOpenMap();
+  m[g] = !!on;
+  try{ localStorage.setItem(NAV_OPEN_KEY, JSON.stringify(m)); }catch(e){}
+}
+function navLeafHtml(t){
+  return '<button type="button" class="tab' + (t.k === curTab ? " on" : "") + '" data-k="' + esc(t.k) + '">' +
+    '<span class="dot"></span><span>' + esc(t.t) + '</span>' +
+    (t.soon ? '<em class="navtag">待开发</em>' : '') + '</button>';
+}
+function renderNav(){
+  var nav = $("sNav");
+  if(!nav) return;
+  var h = "";
+  NAV.forEach(function(n){
+    if(n.items){
+      var items = n.items.filter(function(t){ return !t.perm || can(t.perm); });
+      /* 有子项但都没权限就整组隐藏；本身是空的组（队长类）保留占位 */
+      if(!items.length && n.items.length) return;
+      var open = navIsOpen(n.g);
+      var hasOn = items.some(function(t){ return t.k === curTab; });
+      h += '<div class="navg' + (open ? " open" : "") + (hasOn ? " has" : "") + '" data-g="' + esc(n.g) + '">' +
+        '<button type="button" class="navgh" data-gopen="' + esc(n.g) + '" aria-expanded="' + (open ? "true" : "false") + '">' +
+          '<span>' + esc(n.t) + '</span><i class="chev"></i></button>' +
+        '<div class="navsub">' +
+          (items.length ? items.map(navLeafHtml).join("") : '<div class="navnone">暂无二级分类</div>') +
+        '</div></div>';
+    }else if(!n.perm || can(n.perm)){
+      h += navLeafHtml(n);
+    }
+  });
+  nav.innerHTML = h;
+  nav.onclick = function(e){
+    var g = upAttr(e.target, nav, "data-gopen");
+    if(g != null){
+      var on = !navIsOpen(g);
+      setNavOpen(g, on);
+      var wrap = nav.querySelector('.navg[data-g="' + g + '"]');
+      if(wrap){
+        wrap.classList.toggle("open", on);
+        var hb = wrap.querySelector(".navgh");
+        if(hb) hb.setAttribute("aria-expanded", on ? "true" : "false");
+      }
+      return;
+    }
+    var k = upAttr(e.target, nav, "data-k");
+    if(k != null) goTab(k);
+  };
+}
+function syncNav(){
+  var nav = $("sNav");
+  if(!nav) return;
+  Array.prototype.forEach.call(nav.querySelectorAll(".tab[data-k]"), function(b){
+    b.classList.toggle("on", b.getAttribute("data-k") === curTab);
+  });
+  Array.prototype.forEach.call(nav.querySelectorAll(".navg"), function(g){
+    g.classList.toggle("has", !!g.querySelector('.tab[data-k="' + curTab + '"]'));
+  });
+}
+/* 跳到某个页面时，如果它所在的分组是收起的，自动展开 */
+function openGroupForTab(k){
+  var group = null;
+  NAV.forEach(function(n){
+    if(n.items && n.items.some(function(t){ return t.k === k; })) group = n.g;
+  });
+  if(group && !navIsOpen(group)){
+    setNavOpen(group, true);
+    renderNav();
+  }
+}
+function renderShell(){
+  $("sWho").textContent = auth.me.name;
+  $("sRole").textContent = roleLabel();
+  if(!visibleTabs().some(function(t){ return t.k === curTab; })) curTab = "overview";
+  renderNav();
+  renderTab();
+  /* 切期后要落到指定页（比如新建完直接去导入名单） */
+  var want = "";
+  try{ want = sessionStorage.getItem(VIEW_TAB) || ""; sessionStorage.removeItem(VIEW_TAB); }catch(e){}
+  if(want && visibleTabs().some(function(t){ return t.k === want; })) goTab(want);
+}
+/* ---------- 开关控制（多项目，存 fy_switches） ----------
+   每个项目两个选项：开启类（查房开启 / 开始报道）与完毕类（查房完毕 / 报道完毕）。
+   后续新增开关：在 core.js 的 SWITCH_DEFS 里加一项，这里自动出一张卡片。 */
+function swMetaText(key){
+  var rows = PERIOD.swRows || [];
+  for(var i = 0; i < rows.length; i++){
+    if(rows[i] && String(rows[i].key) === key){
+      var d = swDef(key);
+      return "上次操作：" + (rows[i].updated_by || "管理员") + " · " + fmtTime(rows[i].updated_at) +
+        "（" + (rows[i].is_on ? (d ? d.onText : "开启") : (d ? d.offText : "完毕")) + "）";
+    }
+  }
+  var dd = swDef(key);
+  return "还没有操作过 · 默认「" + (dd ? dd.offText : "完毕") + "」";
+}
+function swCardsHtml(){
+  var h = '<div class="swlist">';
+  SWITCH_DEFS.forEach(function(d){
+    var on = swOn(d.key);
+    var dis = PERIOD.ro ? " disabled" : "";
+    h += '<div class="card swcard' + (on ? " on" : "") + '">' +
+      '<div class="swtop">' +
+        '<div class="swname"><b>' + esc(d.name) + "</b>" +
+          '<span class="tag ' + (on ? "ok" : "") + '">' + esc(on ? d.onText : d.offText) + "</span></div>" +
+        '<div class="swbtns">' +
+          '<button class="btn sm swbtn' + (on ? " cur" : "") + '" data-sw="' + esc(d.key) + '" data-on="1"' +
+            (on ? " disabled" : dis) + ">" + esc(d.onText) + "</button>" +
+          '<button class="btn sm swbtn' + (!on ? " cur" : "") + '" data-sw="' + esc(d.key) + '" data-on="0"' +
+            (!on ? " disabled" : dis) + ">" + esc(d.offText) + "</button>" +
+        "</div>" +
+      "</div>" +
+      '<p class="sub">' + esc(d.desc) + "</p>" +
+      '<p class="hint">' + esc(swMetaText(d.key)) + "</p>" +
+    "</div>";
+  });
+  return h + "</div>" + rtCardHtml();
+}
+/* 刷新时间卡片：后台端 / 队长端 / 生活老师端，单位秒，可自己输入 */
+function rtRowHtml(d){
+  var cur = refreshSec(d.key);
+  var meta = "";
+  var rows = (PERIOD && PERIOD.swRows) || [];
+  for(var i = 0; i < rows.length; i++){
+    if(rows[i] && String(rows[i].key) === d.key){
+      meta = " · 上次修改：" + (rows[i].updated_by || "管理员") + " " + fmtTime(rows[i].updated_at);
+      break;
+    }
+  }
+  var dis = PERIOD.ro ? " disabled" : "";
+  return '<div class="rtrow">' +
+    '<div class="rtinfo"><b>' + esc(d.name) + '</b><span>' + esc(d.desc) + esc(meta) + '</span></div>' +
+    '<div class="rtctl">' +
+      '<input type="number" inputmode="numeric" min="' + d.min + '" max="' + d.max + '" step="1" value="' + cur + '" data-rt="' + esc(d.key) + '"' + dis + '>' +
+      '<span class="unit">秒</span>' +
+      '<button class="btn sm rtbtn" data-rtsave="' + esc(d.key) + '"' + dis + '>保存</button>' +
+    '</div>' +
+  '</div>';
+}
+function rtCardHtml(){
+  var h = '<div class="card rtcard">' +
+    '<h3>刷新时间</h3>' +
+    '<p class="sub">各端自动刷新 / 同步的间隔，单位秒（可填 ' + REFRESH_DEFS[0].min + '–' + REFRESH_DEFS[0].max + '）。改完点「保存」，各端下一轮自动生效；刷新页面立刻生效。</p>' +
+    '<div class="rtlist">';
+  REFRESH_DEFS.forEach(function(d){ h += rtRowHtml(d); });
+  return h + '</div></div>';
+}
+function viewSwitches(){
+  if(!can("live.manage")) return '<div class="empty"><b>没有权限</b>找管理员开「开关控制」这一项</div>';
+  return '<div class="hd"><div><h2>开关控制</h2><p>每个项目一个开关，各管各的页面 · 点「开启 / 开始…」后对应页面才开始自动刷新，点「完毕」立刻停 · 按当前期保存，新的一期默认都是完毕</p></div></div>' +
+    (PERIOD.ro ? '<div class="note">往期存档只读，开关只能看不能改</div>' : "") +
+    '<div id="swBox">' + swCardsHtml() + "</div>" +
+    '<p class="hint">开关只管「自动刷新」：关闭期间手机上仍可登记，记录照常保存。各端最迟按各自的刷新时间（下一轮）跟上；刷新页面立刻生效。</p>';
+}
+function wireSwitches(){
+  var box = $("swBox");
+  if(box){
+    box.onclick = function(e){
+      var rb = upAttr(e.target, box, "data-rtsave");
+      if(rb != null){ saveRefresh(rb); return; }
+      var b = upAttr(e.target, box, "data-sw");
+      if(b == null) return;
+      setSwitch(b, upAttr(e.target, box, "data-on") === "1");
+    };
+    box.onkeydown = function(e){
+      if(e.key !== "Enter") return;
+      var t = e.target;
+      if(t && t.getAttribute && t.getAttribute("data-rt")){
+        e.preventDefault();
+        saveRefresh(t.getAttribute("data-rt"));
+      }
+    };
+  }
+  swPagePull();
+}
+async function swPagePull(){
+  await livePull(false);
+  if(curTab !== "switches") return;
+  var box = $("swBox");
+  if(box) box.innerHTML = swCardsHtml();
+  if(LIVE.err) toast("开关状态读取失败：" + LIVE.err, "bad");
+}
+async function setSwitch(key, on){
+  if(!can("live.manage")) return toast("没有权限", "bad");
+  if(PERIOD.ro) return toast("往期存档不能改开关", "bad");
+  var d = swDef(key);
+  if(!d) return toast("没有这个开关", "bad");
+  on = !!on;
+  if(swOn(key) === on) return;
+  if(!on && !window.confirm("确认「" + d.offText + "」？\n\n" + d.desc + "，会立刻停止自动刷新。\n已经登记的数据不受影响。")) return;
+  var now = new Date().toISOString();
+  var row = { id: "sw-" + PERIOD.id + "-" + key, period_id: PERIOD.id, key: key, is_on: on, updated_at: now, updated_by: auth.me ? auth.me.name : "管理员" };
+  try{
+    await TB("fy_switches").upsert([row], { onConflict: "id" });
+    PERIOD.sw = PERIOD.sw || {};
+    PERIOD.sw[key] = on;
+    PERIOD.swRows = (PERIOD.swRows || []).filter(function(r){ return r && String(r.key) !== key; }).concat([row]);
+    LIVE.at = Date.now();
+    audit("switch.set", d.name + " · " + (on ? d.onText : d.offText),
+      { key: key, name: d.name, on: !on, text: on ? d.offText : d.onText },
+      { key: key, name: d.name, on: on, text: on ? d.onText : d.offText, where: "后台" });
+    var box = $("swBox");
+    if(box) box.innerHTML = swCardsHtml();
+    toast("已切换为「" + (on ? d.onText : d.offText) + "」 · 各端最迟约 1 分钟跟上", "ok");
+  }catch(e){ toast("保存失败：" + (e.message || "网络异常"), "bad"); }
+}
+/* 保存某一端的刷新时间（秒） */
+async function saveRefresh(key){
+  if(!can("live.manage")) return toast("没有权限", "bad");
+  if(PERIOD.ro) return toast("往期存档不能改", "bad");
+  var d = refreshDef(key);
+  if(!d) return toast("没有这一项", "bad");
+  var box = $("swBox");
+  var inp = box ? box.querySelector('input[data-rt="' + key + '"]') : null;
+  if(!inp) return;
+  var raw = String(inp.value || "").trim();
+  var n = Number(raw);
+  if(!raw || !isFinite(n) || Math.floor(n) !== n){
+    toast("请填整数秒数，比如 " + d.def, "bad"); try{ inp.focus(); inp.select(); }catch(e){} return;
+  }
+  n = Math.floor(n);
+  if(n < d.min || n > d.max){
+    toast(d.name + "刷新时间要填 " + d.min + "–" + d.max + " 秒", "bad"); try{ inp.focus(); inp.select(); }catch(e){} return;
+  }
+  var old = refreshSec(key);
+  var rows = (PERIOD && PERIOD.swRows) || [];
+  var hasRow = rows.some(function(r){ return r && String(r.key) === key; });
+  if(hasRow && old === n){ toast("没有变化", "ok"); return; }
+  var now = new Date().toISOString();
+  var row = { id: "sw-" + PERIOD.id + "-" + key, period_id: PERIOD.id, key: key, val: String(n), is_on: false, updated_at: now, updated_by: auth.me ? auth.me.name : "管理员" };
+  inp.disabled = true;
+  try{
+    await TB("fy_switches").upsert([row], { onConflict: "id" });
+    PERIOD.swRows = rows.filter(function(r){ return !(r && String(r.key) === key); }).concat([row]);
+    LIVE.at = Date.now();
+    audit("refresh.set", d.name + "刷新时间 · " + n + " 秒",
+      { key: key, name: d.name, seconds: old },
+      { key: key, name: d.name, seconds: n });
+    if(box) box.innerHTML = swCardsHtml();
+    toast(d.name + "刷新时间已改为 " + n + " 秒", "ok");
+  }catch(e){
+    inp.disabled = false;
+    toast("保存失败：" + (e.message || "网络异常"), "bad");
+  }
+}
+
+function goTab(k){
+  /* 没有这一页（没权限 / 不存在）就落回概览，避免白屏 */
+  if(!visibleTabs().some(function(t){ return t.k === k; })) k = "overview";
+  curTab = k;
+  openGroupForTab(k);
+  syncNav();
+  renderTab();
+  window.scrollTo(0, 0);
+}
+function renderTab(){
+  var box = $("aMain");
+  if(curTab !== "progress" && typeof progStopLive === "function"){
+    try{ progStopLive(); }catch(e){}
+  }
+  /* 切走报到页时把明细浮层收掉，不然会盖在别的页上 */
+  if(curTab !== "arrivals" && typeof AD !== "undefined" && AD.hist.length){
+    AD.hist = [];
+    var ad = $("adetail");
+    if(ad){ ad.className = "hidden"; ad.innerHTML = ""; }
+  }
+  var fn = {
+    overview: viewOverview, arrivals: viewArrivals, periods: viewPeriods, import: viewImport,
+    rooms: viewRooms, members: viewMembers,
+    progress: viewProgress, transfer: viewTransfer, accounts: viewAccounts, statuses: viewStatuses,
+    switches: viewSwitches, export: viewExport, audit: viewAudit,
+    mentor_rooms: viewMentorRooms, mentor_leave: viewFrame, mentor_salary: viewFrame, mentor_return: viewFrame
+  }[curTab] || viewOverview;
+  if(curTab === "mentor_rooms") TQ.draft = null;
+  box.innerHTML = (PERIOD.ro ? roBar() : "") + fn();
+  if(curTab === "import") wireImport();
+  if(curTab === "mentor_rooms") wireMentorRooms();
+  if(curTab === "members") wireMembers();
+  if(curTab === "arrivals") wireArrivals();
+  if(curTab === "transfer") wireTransfer();
+  if(curTab === "export") wireExport();
+  if(curTab === "overview") wireOverview();
+  if(curTab === "periods") wirePeriods();
+  if(curTab === "statuses") wireStatuses();
+  if(curTab === "switches") wireSwitches();
+}
+
+/* ---------- 往期只读提示条 ---------- */
+function roBar(){
+  return '<div class="robar"><div><b>正在看往期存档 · ' + esc(PERIOD.label) + "</b>" +
+    "<span>" + esc(PERIOD.start) + " 至 " + esc(PERIOD.end) + " · 只能查看和导出，不能改</span></div>" +
+    '<button class="btn sm" onclick="backToActive()">回到进行中的期</button></div>';
+}
+
+/* ================= 概览 ================= */
+function statsOf(){
+  var m = DB.members, rooms = DB.rooms;
+  var houses = {}, teachers = {}, leaders = {}, noRoom = 0, boys = 0, girls = 0, noStay = 0;
+  m.forEach(function(x){
+    if(x.house) houses[x.house] = 1;
+    if(x.teacher_name) teachers[x.teacher_name] = 1;
+    if(x.leader_name) leaders[x.leader_name] = (leaders[x.leader_name] || 0) + 1;
+    if(isNoStay(x)) noStay++;
+    else if(!x.room_no) noRoom++;
+    if(x.gender === "男") boys++; else if(x.gender === "女") girls++;
+  });
+  return {
+    kids: m.length, rooms: rooms.length,
+    houses: Object.keys(houses).length,
+    teachers: Object.keys(teachers).length,
+    leaders: Object.keys(leaders).length,
+    leaderMap: leaders, noRoom: noRoom, noStay: noStay, boys: boys, girls: girls
+  };
+}
+function viewOverview(){
+  if(!DB.ready) return '<div class="empty"><b>正在读取名单</b>稍等一下</div>';
+  var s = statsOf();
+  if(!s.kids){
+    return '<div class="hd"><div><h2>概览</h2><p>' + esc(PERIOD.label) + " · 还没有名单</p></div></div>" +
+      '<div class="card"><h3>先把名单导进来</h3><p class="sub">导一次之后，房间、生活老师、队长、营员编号都会自动建好。</p>' +
+      '<button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'import\')">去导入名单</button></div>';
+  }
+  var days = dayList(PERIOD.start, PERIOD.end);
+  var leadRows = Object.keys(s.leaderMap).sort(function(a, b){ return s.leaderMap[b] - s.leaderMap[a]; })
+    .map(function(n){ return "<span class='tag b'>" + esc(n) + " " + s.leaderMap[n] + " 人</span>"; }).join(" ");
+  return '<div class="hd"><div><h2>概览</h2><p>' + esc(PERIOD.label) + " · " + PERIOD.start + " 至 " + PERIOD.end +
+      "，共 " + days.length + " 晚</p></div></div>" +
+    '<div class="grid g4">' +
+      kpi("营员", s.kids, "男 " + s.boys + " / 女 " + s.girls) +
+      kpi("房间", s.rooms, s.houses + " 个楼阁") +
+      kpi("生活老师", s.teachers, "每房 1 位") +
+      kpi("队长", s.leaders, "按队员人数") +
+    "</div>" +
+    '<div class="grid g2" style="margin-top:12px">' +
+      '<div class="card"><h3>队长分工</h3><p class="sub">按名单里「营员队长」一列统计</p><div style="display:flex;flex-wrap:wrap;gap:6px">' + leadRows + "</div></div>" +
+      '<div class="card"><h3>数据状态</h3><p class="sub">本期的名单与结构</p>' +
+        '<div class="chk">' + (s.noRoom ? '<span class="tag warn">' + s.noRoom + " 人未分房</span>" : '<span class="tag ok">全部已分房</span>') +
+          (s.noStay ? '<span class="tag b">不住宿 ' + s.noStay + " 人 · 当「不住宿」这一组照常查房</span>" : "") + '</div>' +
+        '<div class="chk"><span class="tag ok">营员编号已生成</span> 形如 ' + esc(PERIOD.id) + "-001</div>" +
+        '<div class="chk"><span class="tag">查房记录</span> 队长端开放后产生</div>' +
+      "</div>" +
+    "</div>";
+}
+function kpi(label, val, sub){
+  return '<div class="kpi"><span>' + esc(label) + "</span><b>" + esc(val) + "</b><em>" + esc(sub) + "</em></div>";
+}
+function wireOverview(){}
+
+/* ================= 导入名单 ================= */
+var IMPORT = { wires: false, model: null, fileName: "" };
+
+function viewImport(){
+  return '<div class="hd"><div><h2>导入名单</h2><p>上传本期的查房表（.xlsx / .xls / .csv），系统自动建房间、分配编号</p></div></div>' +
+    '<div class="steps"><div class="on" id="st1">1 选文件</div><div id="st2">2 核对</div><div id="st3">3 写入</div></div>' +
+    '<div class="drop" id="drop"><b>点这里选文件，或把表格拖进来</b>' +
+      '支持 Excel 和 CSV。窄模板（序号/营员姓名/性别/年龄/楼阁/房间号/生活老师/队长）走覆盖导入；' +
+      '<b>本期真实分房表（宽表，含营种/是否住宿/房号/营员马甲/证件等）</b>自动识别为<b>「安全增量同步」</b>：只更新和补充字段，<b>不删任何查房记录</b>' +
+      '<input type="file" id="fileX" accept=".xlsx,.xls,.csv" style="display:none"></div>' +
+    '<div id="impBody" style="margin-top:14px"></div>';
+}
+function wireImport(){
+  var drop = $("drop"), file = $("fileX");
+  if(!drop || drop.__wired) return;
+  drop.__wired = 1;
+  drop.onclick = function(){ file.click(); };
+  file.onchange = function(){ if(file.files && file.files[0]) handleFile(file.files[0]); };
+  ["dragenter", "dragover"].forEach(function(t){
+    drop.addEventListener(t, function(e){ e.preventDefault(); drop.classList.add("hot"); });
+  });
+  ["dragleave", "drop"].forEach(function(t){
+    drop.addEventListener(t, function(e){ e.preventDefault(); drop.classList.remove("hot"); });
+  });
+  drop.addEventListener("drop", function(e){
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) handleFile(f);
+  });
+}
+
+var ALIASES = [
+  ["name",   ["营员姓名", "学员姓名", "孩子姓名", "姓名", "名字"]],
+  ["code",   ["识别码", "学员编号", "营员编号"]],
+  ["gender", ["营员性别", "性别"]],
+  ["age",    ["营员年龄", "年龄"]],
+  ["house",  ["营员所属楼阁", "所属楼阁", "楼阁", "楼栋"]],
+  ["room",   ["营员房间号", "房间号", "房号", "房间"]],
+  ["teacher",["营员生活老师", "生活老师", "辅导员", "老师"]],
+  ["phone",  ["生活老师联系方式", "联系方式", "手机号", "电话", "手机"]],
+  ["leader", ["营员队长", "带队队长", "队长", "带队"]]
+];
+var HOUSE_BY_FLOOR = { "1": "龙宫", "2": "中华龙", "3": "金龙", "4": "银龙", "5": "玉龙", "6": "飞龙", "7": "双龙", "8": "盛龙" };
+
+function normHead(s){ return String(s == null ? "" : s).replace(/[\s\u3000]/g, "").replace(/[（）()：:]/g, ""); }
+function mapHeads(headRow){
+  var map = {}, flat = [];
+  ALIASES.forEach(function(a){ a[1].forEach(function(alias){ flat.push([alias, a[0]]); }); });
+  flat.sort(function(a, b){ return b[0].length - a[0].length; });
+  headRow.forEach(function(h, i){
+    var v = normHead(h);
+    if(!v) return;
+    for(var k = 0; k < flat.length; k++){
+      if(v.indexOf(flat[k][0]) >= 0 && !(flat[k][1] in map)){
+        map[flat[k][1]] = i;
+        break;
+      }
+    }
+  });
+  return map;
+}
+
+function handleFile(f){
+  IMPORT.fileName = f.name;
+  $("impBody").innerHTML = '<div class="card"><p class="sub">正在解析 ' + esc(f.name) + " …</p></div>";
+  var fr = new FileReader();
+  fr.onload = function(){
+    try{
+      var wb = XLSX.read(new Uint8Array(fr.result), { type: "array" });
+      var ws = wb.Sheets[wb.SheetNames[0]];
+      var arr = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false, blankrows: false });
+      parseSheet(arr);
+    }catch(e){
+      $("impBody").innerHTML = '<div class="note bad">这个文件读不了：' + esc(e.message || "格式不支持") +
+        "<br>建议用 Excel 另存为 .xlsx 再试。</div>";
+    }
+  };
+  fr.onerror = function(){ $("impBody").innerHTML = '<div class="note bad">文件读取出错，换一个再试。</div>'; };
+  fr.readAsArrayBuffer(f);
+}
+
+/* ============================================================
+   安全增量同步：本期真实分房表（宽表）
+   · 表头精确匹配：「房号」才当房号，「生活老师联系方式」才当老师电话
+   · 按姓名匹配现有成员：保留 id/seq/code/leader_name 和全部历史记录
+   · 只更新基础字段 + 把其余列存进 fy_members.extra（JSON）
+   绝不删除或软删任何查房 / 报到 / 换房 / 房间问题 / 住宿记录
+   ============================================================ */
+var RICH_HEAD = {
+  "营员姓名": "name", "性别": "gender", "年龄": "age", "楼阁": "house", "房号": "room",
+  "生活老师": "teacher", "生活老师联系方式": "teacher_phone", "房间": "room_type",
+  "营种": "camp_type", "是否住宿": "stay_flag", "订单号": "order_no", "营员马甲": "vest",
+  "出生日期": "birth", "证件号": "id_no", "证件类型": "id_type",
+  "身高": "height", "鞋码": "shoe", "滑雪类型": "ski_type", "滑雪等级": "ski_level",
+  "监护人姓名": "guardian", "营员手机号": "kid_phone", "监护人有效证件号": "guardian_id",
+  "孩子的参营经历": "experience", "营员性格": "personality", "饮食禁忌": "diet",
+  "药物过敏": "allergy", "营员同屋备注": "room_note", "营员滑雪同组备注": "ski_note",
+  "营员其它备注": "other_note", "订单备注": "order_note", "教练": "coach", "教练联系方式": "coach_phone"
+};
+var RICH_CORE = ["name", "gender", "age", "house", "room", "teacher", "teacher_phone"];
+var RICH_LABEL = { name: "姓名", gender: "性别", age: "年龄", house: "楼阁", room: "房号", teacher: "生活老师", teacher_phone: "生活老师联系方式" };
+function cleanCell(v){ return String(v == null ? "" : v).replace(/[\r\n]+/g, " ").replace(/[\s\u3000]+/g, " ").trim(); }
+function richHeadRow(arr){
+  for(var i = 0; i < Math.min(arr.length, 12); i++){
+    var row = arr[i] || [], map = {};
+    row.forEach(function(h, idx){
+      var v = normHead(h);
+      if(!v || !(v in RICH_HEAD)) return;
+      var k = RICH_HEAD[v];
+      if(!(k in map)) map[k] = idx;
+    });
+    if(map.name != null && map.room != null && map.teacher != null &&
+       (map.room_type != null || map.camp_type != null || map.vest != null || map.coach != null)){
+      return { headIdx: i, map: map };
+    }
+  }
+  return null;
+}
+/* 出生日期统一成 YYYY-MM-DD：Excel 有的格子显示成 2018-11-12，有的显示成 11/13/11 */
+function normBirth(v){
+  var t = cleanCell(v);
+  if(!t) return "";
+  var m = t.match(/^(\d{1,4})[\/\-](\d{1,2})[\/\-](\d{1,4})$/);
+  if(!m) return t;
+  var y, mo, d;
+  if(m[1].length === 4){ y = m[1]; mo = parseInt(m[2], 10); d = parseInt(m[3], 10); }
+  else { mo = parseInt(m[1], 10); d = parseInt(m[2], 10); y = m[3]; if(y.length === 2) y = (parseInt(y, 10) >= 50 ? "19" : "20") + y; }
+  if(!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y.length === 4)) return t;
+  return y + "-" + (mo < 10 ? "0" : "") + mo + "-" + (d < 10 ? "0" : "") + d;
+}
+function parseRichSheet(arr, heads){
+  var map = heads.map, rows = [], dups = [], seen = {}, skipped = 0, stayNote = [];
+  for(var r = heads.headIdx + 1; r < arr.length; r++){
+    var row = arr[r] || [];
+    var name = cleanCell(map.name != null ? row[map.name] : "").replace(/[\s\u3000]/g, "");
+    if(!name){ skipped++; continue; }
+    if(seen[name]){
+      dups.push({ name: name, first: seen[name].row, dup: r + 1 });
+      continue;
+    }
+    var rawRoom = cleanCell(map.room != null ? row[map.room] : "");
+    var rawHouse = cleanCell(map.house != null ? row[map.house] : "");
+    var noStay = /不住宿|不住|不寄宿|走读|通勤/.test(rawRoom) || /不住宿|不住|不寄宿|走读|通勤/.test(rawHouse);
+    var roomNo = noStay ? "" : rawRoom.replace(/[^\dA-Za-z]/g, "");
+    var house = noStay ? "" : rawHouse.replace(/[\s\u3000]/g, "");
+    var floor = roomNo ? parseInt(String(roomNo).charAt(0), 10) : 0;
+    if(!house && floor && HOUSE_BY_FLOOR[floor]) house = HOUSE_BY_FLOOR[floor];
+    var g = cleanCell(map.gender != null ? row[map.gender] : "");
+    var ageRaw = cleanCell(map.age != null ? row[map.age] : "").replace(/[^\d]/g, "");
+    var stayFlag = cleanCell(map.stay_flag != null ? row[map.stay_flag] : "");
+    var extra = {};
+    Object.keys(map).forEach(function(k){
+      if(RICH_CORE.indexOf(k) >= 0) return;
+      var xv = cleanCell(row[map[k]]);
+      if(k === "birth") xv = normBirth(xv);
+      if(xv === "0") xv = "";
+      extra[k] = xv;
+    });
+    if(stayFlag && /不住宿/.test(stayFlag) && roomNo && !noStay){
+      stayNote.push(name + "（第 " + (r + 1) + " 行：是否住宿写「不住宿」，但房号填了 " + roomNo + "，按房号优先算「住宿」）");
+    }
+    var rec = {
+      row: r + 1, name: name,
+      gender: g === "男" || g === "女" ? g : "",
+      age: ageRaw ? parseInt(ageRaw, 10) : null,
+      room_no: noStay ? NOSTAY : (roomNo || null),
+      house: noStay ? null : (house || null),
+      room_raw: rawRoom,
+      teacher_name: cleanCell(map.teacher != null ? row[map.teacher] : "") || null,
+      teacher_phone: cleanCell(map.teacher_phone != null ? row[map.teacher_phone] : "") || null,
+      extra: extra, noStay: noStay
+    };
+    seen[name] = rec; rows.push(rec);
+  }
+  var byName = {};
+  DB.members.forEach(function(m){ byName[String(m.name || "").replace(/[\s\u3000]/g, "")] = m; });
+  var matched = 0, added = 0, changed = 0, extraChangedCnt = 0, missing = [];
+  rows.forEach(function(rec){
+    var m = byName[rec.name];
+    rec.matchId = m ? m.id : "";
+    var exOld = (m && m.extra) || {};
+    var exDiff = false;
+    Object.keys(rec.extra).forEach(function(k){
+      var a = exOld[k] == null ? "" : String(exOld[k]);
+      if(a !== String(rec.extra[k])) exDiff = true;
+    });
+    rec.extraChanged = exDiff;
+    if(m){
+      matched++;
+      var diffs = [];
+      if(String(m.gender || "") !== String(rec.gender || "")) diffs.push("性别");
+      if(String(m.age == null ? "" : m.age) !== String(rec.age == null ? "" : rec.age)) diffs.push("年龄");
+      if(String(m.room_no || "") !== String(rec.room_no || "")) diffs.push("房号");
+      if(String(m.house || "") !== String(rec.house || "")) diffs.push("楼阁");
+      if(String(m.teacher_name || "") !== String(rec.teacher_name || "")) diffs.push("生活老师");
+      rec.diffs = diffs;
+      if(diffs.length) changed++;
+    }else{
+      added++; rec.diffs = [];
+    }
+    if(exDiff) extraChangedCnt++;
+  });
+  var inFile = {};
+  rows.forEach(function(r){ inFile[r.name] = 1; });
+  DB.members.forEach(function(m){
+    var n = String(m.name || "").replace(/[\s\u3000]/g, "");
+    if(!inFile[n]) missing.push(m.name);
+  });
+  var extraKeys = [];
+  Object.keys(map).forEach(function(k){
+    if(RICH_CORE.indexOf(k) >= 0) return;
+    if(extraKeys.indexOf(k) < 0) extraKeys.push(k);
+  });
+  extraKeys.sort(function(a, b){ return (TQ_ORDER[a] == null ? 99 : TQ_ORDER[a]) - (TQ_ORDER[b] == null ? 99 : TQ_ORDER[b]); });
+  IMPORT.rich = {
+    fileName: IMPORT.fileName, headIdx: heads.headIdx, map: map, rows: rows, dups: dups,
+    skipped: skipped, stayNote: stayNote, matched: matched, added: added, changed: changed,
+    extraChanged: extraChangedCnt, extraKeys: extraKeys, missing: missing
+  };
+  renderRichPreview();
+}
+function renderRichPreview(){
+  var R = IMPORT.rich, box = $("impBody");
+  if(!box || !R) return;
+  if($("st1")) $("st1").className = "done";
+  if($("st2")) $("st2").className = "on";
+  var html = '<div class="card"><h3>安全增量同步预览</h3><p class="sub">' + esc(R.fileName) +
+    " · 表头在第 " + (R.headIdx + 1) + " 行 · 识别到 " + Object.keys(R.map).length + " 列</p>" +
+    '<div class="chk wrap">' +
+      '<span class="tag b">表内 ' + R.rows.length + " 人</span>" +
+      '<span class="tag ok">匹配现有 ' + R.matched + " 人</span>" +
+      (R.added ? '<span class="tag warn">新增 ' + R.added + " 人</span>" : '<span class="tag ok">新增 0 人</span>') +
+      '<span class="tag ok">不在表内 ' + R.missing.length + " 人（保持不动）</span>" +
+      (R.changed ? '<span class="tag warn">基础字段变化 ' + R.changed + " 人</span>" : '<span class="tag ok">基础字段 0 变化</span>') +
+      (R.extraChanged ? '<span class="tag b">补充扩展字段 ' + R.extraChanged + " 人</span>" : "") +
+    "</div>" +
+    '<div class="note ok" style="margin-top:12px"><b>安全保护：只更新 / 补充，不删除任何记录</b><br>' +
+      "· 保留现有 " + DB.members.length + " 人的营员编号、序号、识别码、队长、住宿区间<br>" +
+      "· 不删除、不软删任何查房记录、报到记录、换房流水、房间问题、房间<br>" +
+      "· 分房表多出来的列存入成员扩展档案（默认只存档，不在查房进度/导出里新增或减少列）</div>";
+  if(R.dups.length){
+    html += '<div class="note" style="margin-top:10px"><b>重复行已按一人处理（' + R.dups.length + " 处）：</b><br>" +
+      R.dups.map(function(d){ return esc(d.name) + "：第 " + d.first + " 行与第 " + d.dup + " 行重复，取第 " + d.first + " 行"; }).join("<br>") + "</div>";
+  }
+  if(R.stayNote.length){
+    html += '<div class="note" style="margin-top:10px"><b>口径提醒（按房号优先，与你确认的一致）：</b><br>' + R.stayNote.map(esc).join("<br>") + "</div>";
+  }
+  if(R.missing.length){
+    html += '<div class="note" style="margin-top:10px">现有名单中不在本表的人（<b>保持原样</b>）：' + esc(R.missing.join("、")) + "</div>";
+  }
+  html += '<div style="margin-top:12px"><b style="font-size:13px">将补充的扩展字段（' + R.extraKeys.length + " 项）</b>" +
+    '<div class="chk wrap" style="margin-top:6px">' +
+    R.extraKeys.map(function(k){
+      var d = tqFieldDef(k);
+      return '<span class="tag' + (d && d.sens ? " bad" : " b") + '">' + esc(d ? d.label : k) + "</span>";
+    }).join("") + "</div></div>";
+  html += '<div class="tblwrap" style="margin-top:12px;max-height:340px;overflow:auto"><table><thead><tr>' +
+    "<th>结果</th><th>姓名</th><th>性别</th><th>年龄</th><th>楼阁</th><th>房号</th><th>生活老师</th><th>扩展字段</th><th>说明</th>" +
+    "</tr></thead><tbody>";
+  R.rows.forEach(function(r){
+    var exN = Object.keys(r.extra).filter(function(k){ return r.extra[k]; }).length;
+    html += "<tr><td>" + (r.matchId ? '<span class="tag ok">匹配</span>' : '<span class="tag warn">新增</span>') + "</td><td>" +
+      esc(r.name) + "</td><td>" + esc(r.gender || "—") + "</td><td>" + esc(r.age == null ? "—" : r.age) + "</td><td>" +
+      esc(r.house || (r.noStay ? NOSTAY : "—")) + "</td><td>" + esc(r.room_no || "—") + "</td><td>" +
+      esc(r.teacher_name || "—") + "</td><td>" + exN + " 项</td><td>" +
+      (r.diffs.length ? "基础字段改：" + esc(r.diffs.join("/")) : (r.matchId ? (r.extraChanged ? "只补扩展字段" : "无变化") : "新建成员")) +
+      "</td></tr>";
+  });
+  html += "</tbody></table></div>";
+  html += '<div class="bar"><button class="btn primary" style="width:auto;margin:0" id="richGo">确认安全同步（不删记录）</button>' +
+    '<button class="btn sm" id="richReset">换一个文件</button></div>' +
+    '<p class="hint">' + (PERIOD.ro ? "往期存档只读，不能同步。" : "同步只更新/新增本表涉及的人，旧记录一条不删；重复执行也安全（幂等）。") + "</p></div>";
+  box.innerHTML = html;
+  if($("richGo")){ $("richGo").disabled = !!PERIOD.ro; $("richGo").onclick = commitRichSync; }
+  if($("richReset")) $("richReset").onclick = function(){ IMPORT.rich = null; renderTab(); };
+}
+async function commitRichSync(){
+  var R = IMPORT.rich;
+  if(!R) return;
+  if(PERIOD.ro){ toast("往期存档只读，不能同步", "bad"); return; }
+  var btn = $("richGo");
+  if(btn){ btn.disabled = true; btn.textContent = "正在同步…"; }
+  try{
+    var byName = {};
+    DB.members.forEach(function(m){ byName[String(m.name || "").replace(/[\s\u3000]/g, "")] = m; });
+    var roomByNo = {};
+    DB.rooms.forEach(function(r){ roomByNo[String(r.room_no)] = r; });
+    var updates = 0, added = 0, roomsUpd = 0, roomsAdd = 0;
+    for(var i = 0; i < R.rows.length; i++){
+      var rec = R.rows[i];
+      /* 1) 房间：缺了就补建，有电话/老师/楼阁不一样就更新；不删任何房间 */
+      if(!rec.noStay && rec.room_no){
+        var rm = roomByNo[rec.room_no];
+        if(!rm){
+          var newRm = {
+            id: PERIOD.id + "-" + rec.room_no, period_id: PERIOD.id, house: rec.house || "",
+            floor: parseInt(String(rec.room_no).charAt(0), 10) || null, room_no: rec.room_no,
+            teacher_name: rec.teacher_name || null, teacher_phone: rec.teacher_phone || null, active: true
+          };
+          await TB("fy_rooms").upsert([newRm], { onConflict: "id" });
+          roomByNo[rec.room_no] = newRm; roomsAdd++;
+        }else{
+          var rp = {};
+          if(rec.teacher_phone && String(rm.teacher_phone || "") !== rec.teacher_phone) rp.teacher_phone = rec.teacher_phone;
+          if(rec.teacher_name && String(rm.teacher_name || "") !== rec.teacher_name) rp.teacher_name = rec.teacher_name;
+          if(rec.house && String(rm.house || "") !== rec.house) rp.house = rec.house;
+          if(Object.keys(rp).length){
+            await TB("fy_rooms").update(rp).eq("id", rm.id);
+            Object.keys(rp).forEach(function(k){ rm[k] = rp[k]; });
+            roomsUpd++;
+          }
+        }
+      }
+      /* 2) 成员：按姓名匹配；保留 id/seq/code/leader_name；合并扩展字段 */
+      var m = byName[rec.name];
+      var ex = {};
+      if(m && m.extra && typeof m.extra === "object") Object.keys(m.extra).forEach(function(k){ ex[k] = m.extra[k]; });
+      Object.keys(rec.extra).forEach(function(k){ ex[k] = rec.extra[k]; });
+      if(m){
+        var patch = {
+          gender: rec.gender || m.gender || null,
+          age: rec.age != null ? rec.age : m.age,
+          room_no: rec.noStay ? NOSTAY : rec.room_no,
+          house: rec.noStay ? null : rec.house,
+          room_id: (!rec.noStay && rec.room_no) ? (PERIOD.id + "-" + rec.room_no) : null,
+          teacher_name: rec.teacher_name || m.teacher_name || null,
+          extra: ex
+        };
+        await TB("fy_members").update(patch).eq("id", m.id);
+        updates++;
+      }else{
+        var used = {};
+        DB.members.forEach(function(x){ if(x.seq) used[x.seq] = 1; });
+        var seq = 1; while(used[seq]) seq++;
+        var nm = {
+          id: PERIOD.id + "-" + pad3(seq), period_id: PERIOD.id, seq: seq, name: rec.name,
+          gender: rec.gender || null, age: rec.age,
+          room_id: (!rec.noStay && rec.room_no) ? (PERIOD.id + "-" + rec.room_no) : null,
+          room_no: rec.noStay ? NOSTAY : rec.room_no, house: rec.noStay ? null : rec.house,
+          teacher_name: rec.teacher_name, leader_name: "", code: null, extra: rec.extra, deleted: false
+        };
+        await insertRows("fy_members", [nm]);
+        byName[rec.name] = nm; added++;
+      }
+    }
+    await audit("roster.sync", PERIOD.id,
+      { members: DB.members.length },
+      { fileName: R.fileName, matched: R.matched, updated: updates, added: added,
+        baseChanged: R.changed, extraUpdated: R.extraChanged, roomsUpdated: roomsUpd, roomsAdded: roomsAdd,
+        duplicates: R.dups.length, recordsDeleted: 0 });
+    await loadData();
+    try{ await loadArrivals(); }catch(e){}
+    IMPORT.rich = null;
+    if($("st2")) $("st2").className = "done";
+    if($("st3")) $("st3").className = "on";
+    $("impBody").innerHTML = '<div class="note ok"><b>安全同步完成</b><br>' +
+      "匹配现有 " + R.matched + " 人（更新档案 " + updates + " 条，其中基础字段变化 " + R.changed + " 人）" +
+      (added ? "，新增 " + added + " 人" : "") +
+      (roomsUpd ? "，更新房间 " + roomsUpd + " 间" : "") + (roomsAdd ? "，新增房间 " + roomsAdd + " 间" : "") +
+      "。<br><b>没有删除或软删任何查房记录、报到记录、换房流水、房间问题。</b><br>" +
+      "营员的编号、识别码、队长都保持原样。</div>" +
+      '<div class="bar"><button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'mentor_rooms\')">去设「导师房间查询」字段</button>' +
+      '<button class="btn sm" onclick="goTab(\'progress\')">看查房进度</button></div>';
+    toast("安全同步完成", "ok");
+  }catch(e){
+    if($("impBody")) $("impBody").innerHTML = '<div class="note bad">同步失败：' + esc(e.message || "网络异常") +
+      "<br>可以刷新页面后重试（本操作不删除任何记录，重复执行也安全）。</div>";
+  }
+}
+
+function parseSheet(arr){
+  var rh = richHeadRow(arr);
+  if(rh){ parseRichSheet(arr, rh); return; }
+  var headIdx = -1, map = null;
+  for(var i = 0; i < Math.min(arr.length, 12); i++){
+    var m = mapHeads(arr[i] || []);
+    if(m.name != null && (m.room != null || m.house != null)){ headIdx = i; map = m; break; }
+  }
+  if(headIdx < 0){
+    $("impBody").innerHTML = '<div class="note bad">找不到表头。<br>至少要有一列「姓名」，还要有「房间号」或「楼阁」。' +
+      "现在的第一行是：" + esc(((arr[0] || []).slice(0, 8).join(" | ")) || "（空）") + "</div>";
+    return;
+  }
+  var rooms = {}, members = [], warns = [], errs = [], nameSeen = {};
+  var seq = 0, noStayCnt = 0;
+  for(var r = headIdx + 1; r < arr.length; r++){
+    var row = arr[r] || [];
+    var name = String(map.name != null ? row[map.name] : "").replace(/[\s\u3000]/g, "");
+    if(!name) continue;
+    seq++;
+    // 「不住宿」写在楼阁或房号任意一格都算，这是正常情况，不报警也不建房间
+    var rawRoom = String(map.room != null ? row[map.room] : "").trim();
+    var rawHouse = String(map.house != null ? row[map.house] : "").trim();
+    var noStay = /不住宿|不住|不寄宿|走读|通勤/.test(rawRoom) || /不住宿|不住|不寄宿|走读|通勤/.test(rawHouse);
+    var roomNo = noStay ? "" : rawRoom.replace(/[^\dA-Za-z]/g, "");
+    var house = noStay ? "" : rawHouse.replace(/[\s\u3000]/g, "");
+    var floor = roomNo ? parseInt(String(roomNo).charAt(0), 10) : 0;
+    if(!house && floor && HOUSE_BY_FLOOR[floor]) house = HOUSE_BY_FLOOR[floor];
+    if(noStay) noStayCnt++;
+    else{
+      if(!house) errs.push("第 " + (r + 1) + " 行「" + name + "」没有楼阁，房号也推不出来");
+      if(roomNo && !/^\d{3,4}$/.test(roomNo)) warns.push("第 " + (r + 1) + " 行房号「" + roomNo + "」不是 3 位数字");
+      if(!roomNo) warns.push("「" + name + "」没有房号，先记为未分房");
+    }
+    if(nameSeen[name]) warns.push("名单里「" + name + "」出现两次（第 " + nameSeen[name] + " 行和第 " + (r + 1) + " 行）");
+    nameSeen[name] = r + 1;
+
+    var g = String(map.gender != null ? row[map.gender] : "").trim();
+    var ageRaw = String(map.age != null ? row[map.age] : "").replace(/[^\d]/g, "");
+    var mem = {
+      id: PERIOD.id + "-" + pad3(seq),
+      period_id: PERIOD.id,
+      seq: seq,
+      name: name,
+      code: String(map.code != null ? row[map.code] : "").trim() || null,
+      gender: g === "男" || g === "女" ? g : "",
+      age: ageRaw ? parseInt(ageRaw, 10) : null,
+      room_no: noStay ? NOSTAY : (roomNo || null),
+      house: house || null,
+      teacher_name: String(map.teacher != null ? row[map.teacher] : "").trim() || null,
+      leader_name: String(map.leader != null ? row[map.leader] : "").trim() || null,
+      phone: String(map.phone != null ? row[map.phone] : "").trim() || null
+    };
+    mem.room_id = roomNo ? PERIOD.id + "-" + roomNo : null;
+    members.push(mem);
+
+    if(roomNo){
+      if(!rooms[roomNo]){
+        rooms[roomNo] = { no: roomNo, house: house, floor: floor, teacher: mem.teacher_name, phone: mem.phone, kids: [] };
+      }
+      var rm = rooms[roomNo];
+      if(rm.house && house && rm.house !== house) errs.push("房号 " + roomNo + " 同时出现在「" + rm.house + "」和「" + house + "」");
+      if(!rm.teacher && mem.teacher_name) rm.teacher = mem.teacher_name;
+      if(!rm.phone && mem.phone) rm.phone = mem.phone;
+      rm.kids.push(mem);
+    }
+  }
+  var roomArr = Object.keys(rooms).map(function(k){ return rooms[k]; });
+  // 每房老师是否唯一
+  roomArr.forEach(function(rm){
+    var ts = [];
+    rm.kids.forEach(function(k){ if(k.teacher_name && ts.indexOf(k.teacher_name) < 0) ts.push(k.teacher_name); });
+    if(ts.length > 1) warns.push("房号 " + rm.no + " 里有 " + ts.length + " 位生活老师（" + ts.join(" / ") + "），按第一位算");
+    var ls = [];
+    rm.kids.forEach(function(k){ if(k.leader_name && ls.indexOf(k.leader_name) < 0) ls.push(k.leader_name); });
+    if(ls.length > 1) warns.push("房号 " + rm.no + " 跨队长：" + ls.join(" / ") + "（允许，进度按人算）");
+  });
+  // 同房近名
+  roomArr.forEach(function(rm){
+    for(var i = 0; i < rm.kids.length; i++){
+      for(var j = i + 1; j < rm.kids.length; j++){
+        var a = rm.kids[i].name, b = rm.kids[j].name;
+        if(a === b){ errs.push("房号 " + rm.no + " 有同名「" + a + "」，分不清"); }
+        else if(a.slice(-2) === b.slice(-2)) warns.push("房号 " + rm.no + " 近名：" + a + " / " + b + "（查房和语音要看清年龄）");
+      }
+    }
+  });
+  // 团员唯一性
+  var ids = {};
+  members.forEach(function(m){ ids[m.id] = 1; });
+
+  IMPORT.model = { members: members, rooms: roomArr, warns: warns, errs: errs, headIdx: headIdx, map: map, fileName: IMPORT.fileName, seq: seq, noStay: noStayCnt, page: 0 };
+  renderImportPreview();
+}
+
+function renderImportPreview(){
+  var M = IMPORT.model, box = $("impBody");
+  var st1 = $("st1"), st2 = $("st2"), st3 = $("st3");
+  if(st1){ st1.className = "done"; st2.className = "on"; }
+  var roomCnt = M.rooms.length;
+  var noRoom = M.members.filter(function(m){ return !m.room_no; }).length;
+  var noStay = M.members.filter(isNoStay).length;
+  var html = '<div class="card"><h3>文件里读到这些</h3><p class="sub">' + esc(M.fileName) +
+    " · 表头在第 " + (M.headIdx + 1) + " 行 · 识别到 " + Object.keys(M.map).length + " 列</p>" +
+    '<div class="chk"><span class="tag b">营员 ' + M.members.length + " 人</span>" +
+    '<span class="tag b">房间 ' + roomCnt + " 间</span>" +
+    (noStay ? '<span class="tag b">不住宿 ' + noStay + " 人</span>" : "") +
+    (noRoom ? '<span class="tag warn">未分房 ' + noRoom + " 人</span>" : '<span class="tag ok">全部已分房</span>') +
+    "</div>";
+
+  // 分页：每页 20 行，不截断
+  var PAGE = 20;
+  var total = M.members.length;
+  var pages = Math.max(1, Math.ceil(total / PAGE));
+  var page = Math.min(Math.max(0, M.page || 0), pages - 1);
+  M.page = page;
+  var from = page * PAGE, to = Math.min(total, from + PAGE);
+  var cols = ["姓名", "识别码", "性别", "年龄", "楼阁", "房号", "生活老师", "队长"];
+  html += '<div class="tblwrap" style="margin-top:12px"><table><thead><tr>' + cols.map(function(c){ return "<th>" + c + "</th>"; }).join("") +
+    "</tr></thead><tbody>" + M.members.slice(from, to).map(function(m){
+      var no = isNoStay(m) ? NOSTAY : (m.room_no || "—");
+      var ho = isNoStay(m) ? NOSTAY : (m.house || "");
+      return "<tr><td>" + esc(m.name) + "</td><td>" + esc(m.code || "") + "</td><td>" + esc(m.gender) + "</td><td>" + esc(m.age == null ? "" : m.age) +
+        "</td><td>" + esc(ho) + "</td><td>" + esc(no) + "</td><td>" +
+        esc(m.teacher_name || "") + "</td><td>" + esc(m.leader_name || "") + "</td></tr>";
+    }).join("") + "</tbody></table></div>";
+  if(pages > 1){
+    html += '<div class="pager"><span class="pginfo">第 ' + (page + 1) + " / " + pages + " 页 · 第 " + (from + 1) + "–" + to + " 行，共 " + total + " 行</span>" +
+      '<button class="btn sm" id="impPrev"' + (page === 0 ? " disabled" : "") + ">上一页</button>" +
+      '<button class="btn sm" id="impNext"' + (page >= pages - 1 ? " disabled" : "") + ">下一页</button></div>";
+  }
+  html += "</div>";
+
+  if(M.errs.length){
+    html += '<div class="note bad" style="margin-top:12px"><b>有 ' + M.errs.length + " 处必须修掉才能导入</b><br>" +
+      M.errs.slice(0, 8).map(esc).join("<br>") + (M.errs.length > 8 ? "<br>…还有 " + (M.errs.length - 8) + " 条" : "") + "</div>";
+  }
+  if(M.warns.length){
+    html += '<div class="note" style="margin-top:12px"><b>' + M.warns.length + " 处提醒（不影响导入，建议看一眼）</b><br>" +
+      M.warns.slice(0, 10).map(esc).join("<br>") + (M.warns.length > 10 ? "<br>…还有 " + (M.warns.length - 10) + " 条" : "") + "</div>";
+  }
+  html += '<div class="bar"><button class="btn primary" style="width:auto;margin:0" id="impGo"' +
+    (M.errs.length ? " disabled" : "") + ">确认导入（覆盖本期名单）</button>" +
+    '<button class="btn sm" id="impReset">换一个文件</button></div>' +
+    '<p class="hint">导入会先清掉本期已有的名单和房间，再按这个文件重建。营员编号按顺序重新生成（' + esc(PERIOD.id) + '-001 起）。</p>';
+  box.innerHTML = html;
+  $("impGo").onclick = commitImport;
+  $("impReset").onclick = function(){ IMPORT.model = null; renderTab(); };
+  if($("impPrev")) $("impPrev").onclick = function(){ if(M.page > 0){ M.page--; renderImportPreview(); } };
+  if($("impNext")) $("impNext").onclick = function(){ M.page++; renderImportPreview(); };
+}
+
+async function commitImport(){
+  var M = IMPORT.model;
+  if(!M) return;
+  var btn = $("impGo");
+  btn.disabled = true; btn.textContent = "正在写入…";
+  try{
+    var had = DB.members.length;
+    var past = { checks: 0, arrivals: 0 };
+    try{
+      var ckRows = await sel("fy_checks", "period_id", PERIOD.id);
+      past.checks = (ckRows || []).filter(function(r){ return !r.deleted; }).length;
+      var arRows = await sel("fy_arrivals", "period_id", PERIOD.id);
+      past.arrivals = (arRows || []).filter(function(r){ return !r.deleted; }).length;
+    }catch(e){}
+    if(had || past.checks || past.arrivals){
+      var msg = "本期已有 " + had + " 人，导入会全部替换。\n\n旧名单会被清掉，重新按这个文件生成。";
+      if(past.checks || past.arrivals){
+        msg += "\n\n注意：营员编号会按新名单重排，旧记录留着会挂到别人名下，所以会一并清掉：\n" +
+          "· 查房记录 " + past.checks + " 条\n· 报到登记 " + past.arrivals + " 条\n· 换房流水、房间问题";
+      }
+      var ok = window.confirm(msg + "\n\n确定继续？");
+      if(!ok){ btn.disabled = false; btn.textContent = "确认导入（覆盖本期名单）"; return; }
+    }
+    /* 编号按 seq 重排：旧记录必须跟着软删，否则会挂到别人名下 */
+    if(past.checks) await TB("fy_checks").update({ deleted: true }).eq("period_id", PERIOD.id);
+    if(past.arrivals) await TB("fy_arrivals").update({ deleted: true }).eq("period_id", PERIOD.id);
+    await TB("fy_room_issues").update({ deleted: true }).eq("period_id", PERIOD.id);
+    await TB("fy_transfers").update({ deleted: true }).eq("period_id", PERIOD.id);
+    var roomRows = M.rooms.map(function(r){
+      return {
+        id: PERIOD.id + "-" + r.no, period_id: PERIOD.id, house: r.house || "",
+        floor: r.floor || null, room_no: r.no,
+        teacher_name: r.teacher || null, teacher_phone: r.phone || null, active: true
+      };
+    });
+    var memRows = M.members.map(function(m){
+      return {
+        id: m.id, period_id: PERIOD.id, seq: m.seq, name: m.name, code: m.code, gender: m.gender || null,
+        age: m.age, room_id: m.room_id, room_no: m.room_no, house: m.house,
+        teacher_name: m.teacher_name, leader_name: m.leader_name, deleted: false
+      };
+    });
+    var stayRows = M.members.filter(function(m){ return m.room_no && m.room_id && !isNoStay(m); }).map(function(m){
+      return {
+        id: "st-" + m.id, period_id: PERIOD.id, member_id: m.id, room_id: m.room_id,
+        from_date: PERIOD.start, to_date: null, reason: null
+      };
+    });
+
+    await delPeriod("fy_stays", PERIOD.id);
+    await delPeriod("fy_members", PERIOD.id);
+    await delPeriod("fy_rooms", PERIOD.id);
+    await insertRows("fy_rooms", roomRows);
+    await insertRows("fy_members", memRows);
+    await insertRows("fy_stays", stayRows);
+    await audit("roster.import", PERIOD.id, { members: had }, { members: memRows.length, rooms: roomRows.length });
+    await loadData();
+    try{ await loadArrivals(); }catch(e){}
+
+    if($("st2")){ $("st2").className = "done"; $("st3").className = "on"; }
+    $("impBody").innerHTML = '<div class="note ok"><b>导入完成</b><br>营员 ' + memRows.length +
+      " 人、房间 " + roomRows.length + " 间已写入 " + esc(PERIOD.label) + "。编号 " + esc(PERIOD.id) + "-001 起。" +
+      '</div><div class="bar"><button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'rooms\')">去看房间</button>' +
+      '<button class="btn sm" onclick="goTab(\'overview\')">回概览</button></div>';
+    toast("导入完成", "ok");
+  }catch(e){
+    $("impBody").innerHTML = '<div class="note bad">写入失败：' + esc(e.message || "网络异常") +
+      "<br>名单可能只写进去一部分，刷新页面看「房间与分房」，必要时重导一次。</div>";
+    btn.disabled = false; btn.textContent = "重试导入";
+  }
+}
+
+/* ================= 房间与分房 ================= */
+function viewRooms(){
+  if(!DB.ready) return '<div class="empty"><b>正在读取</b>稍等一下</div>';
+  if(!DB.rooms.length){
+    return '<div class="hd"><div><h2>房间与分房</h2><p>还没有房间数据</p></div></div>' +
+      '<div class="card"><h3>先导入名单</h3><p class="sub">房间是从名单里的「楼阁 + 房间号」自动建出来的。</p>' +
+      '<button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'import\')">去导入名单</button></div>';
+  }
+  var byHouse = {}, order = [];
+  DB.rooms.forEach(function(r){
+    if(!byHouse[r.house]){ byHouse[r.house] = []; order.push(r.house); }
+    byHouse[r.house].push(r);
+  });
+  order.sort(function(a, b){
+    return (byHouse[a][0].floor || 0) - (byHouse[b][0].floor || 0);
+  });
+  var total = DB.members.length;
+  var nsKids = DB.members.filter(isNoStay);
+  var tempCnt = DB.rooms.filter(function(r){ return r.temp; }).length;
+  var html = '<div class="hd"><div><h2>房间与分房</h2><p>' + order.length + " 个楼阁 · " +
+    DB.rooms.length + " 间房" + (tempCnt ? "（含 " + tempCnt + " 间临时房）" : "") + " · " + total + " 人" +
+    (nsKids.length ? "（含 " + nsKids.length + " 人不住宿，算「不住宿」这一组，照常查房）" : "") + "</p></div></div>";
+  order.forEach(function(h){
+    var rs = byHouse[h];
+    var cnt = rs.reduce(function(n, r){ return n + membersOfRoom(r.room_no).length; }, 0);
+    html += '<div class="house"><h4>' + esc(h) + " · " + esc(rs[0].floor) + "F<span class='cnt'>" +
+      rs.length + " 间 / " + cnt + " 人</span></h4><div class='rooms'>";
+    rs.forEach(function(r){
+      var kids = membersOfRoom(r.room_no);
+      var ls = leadersOfRoom(r.room_no);
+      var near = nearNames(kids);
+      html += '<div class="room' + (r.temp ? " temproom" : "") + '"><div class="rh"><b>' + esc(r.room_no) +
+        (r.temp ? ' <span class="tag warn">临时</span>' : "") + "</b><span>" + kids.length + " 人</span></div>";
+      kids.forEach(function(k, i){
+        html += '<div class="kid"><i>' + pad3(k.seq) + "</i>" + esc(k.name) +
+          (k.code ? " <span class='tag'>" + esc(k.code) + "</span>" : "") +
+          (can("transfer.manage") ? '<button class="lktr" onclick="openTransfer(\'' + esc(k.id) + '\')">换房</button>' : "") + "</div>";
+      });
+      if(!kids.length) html += '<div class="kid" style="color:var(--faint)">（空房）</div>';
+      html += '<div class="meta"><span>老师 ' + esc(r.teacher_name || "—") + "</span><span>队长 " + esc(ls.join(" / ") || "—") + "</span></div>";
+      if(ls.length > 1) html += '<div class="warnline">这间房跨两位队长，进度按人算</div>';
+      if(near.length) html += '<div class="warnline">近名：' + esc(near.join(" / ")) + "</div>";
+      html += "</div>";
+    });
+    html += "</div></div>";
+  });
+  /* 「不住宿」当成一间虚拟房展示：不占真实房间，但照常按房间查房 */
+  if(nsKids.length){
+    var nsLs = [], nsTs = [];
+    nsKids.forEach(function(k){
+      if(k.leader_name && nsLs.indexOf(k.leader_name) < 0) nsLs.push(k.leader_name);
+      if(k.teacher_name && nsTs.indexOf(k.teacher_name) < 0) nsTs.push(k.teacher_name);
+    });
+    html += '<div class="house"><h4>走读 · 不住宿<span class="cnt">' + nsKids.length + " 人 · 当一组照常查房</span></h4>" +
+      '<div class="rooms"><div class="room"><div class="rh"><b>' + esc(NOSTAY) + "</b><span>" + nsKids.length + " 人</span></div>" +
+      nsKids.map(function(k){
+        return '<div class="kid"><i>' + pad3(k.seq) + "</i>" + esc(k.name) +
+          (k.code ? " <span class='tag'>" + esc(k.code) + "</span>" : "") + "</div>";
+      }).join("") +
+      '<div class="meta"><span>老师 ' + esc(nsTs.join(" / ") || "—") + "</span><span>队长 " + esc(nsLs.join(" / ") || "—") + "</span></div>" +
+      "</div></div></div>";
+  }
+  return html;
+}
+function nearNames(kids){
+  var out = [];
+  for(var i = 0; i < kids.length; i++){
+    for(var j = i + 1; j < kids.length; j++){
+      var a = kids[i].name, b = kids[j].name;
+      if(a === b) continue;
+      if(a.slice(-2) === b.slice(-2) || (a.charAt(0) === b.charAt(0) && a.slice(-1) === b.slice(-1))){
+        out.push(a + " / " + b);
+      }
+    }
+  }
+  return out;
+}
+
+/* ================= 营员名单 ================= */
+var memQuery = "";
+function viewMembers(){
+  if(!DB.ready) return '<div class="empty"><b>正在读取</b>稍等一下</div>';
+  var list = DB.members.filter(function(m){
+    if(!memQuery) return true;
+    var q = memQuery;
+    return m.name.indexOf(q) >= 0 || String(m.room_no || "").indexOf(q) >= 0 ||
+      String(m.leader_name || "").indexOf(q) >= 0 || String(m.id).indexOf(q) >= 0;
+  });
+  return '<div class="hd"><div><h2>营员名单</h2><p>共 ' + DB.members.length + " 人，编号是系统生成的唯一标识，姓名只作显示</p></div></div>" +
+    '<div class="bar" style="margin:0 0 12px"><input id="memQ" placeholder="搜姓名 / 房号 / 队长 / 编号" value="' + esc(memQuery) +
+    '" style="height:38px;padding:0 12px;border:1px solid var(--line);border-radius:10px;width:260px;max-width:100%"></div>' +
+    '<div class="tblwrap"><table><thead><tr><th>编号</th><th>姓名</th><th>识别码</th><th>性别</th><th>年龄</th><th>楼阁</th><th>房号</th><th>生活老师</th><th>队长</th></tr></thead><tbody>' +
+    (list.length ? list.map(function(m){
+      var ns = isNoStay(m);
+      return "<tr><td>" + esc(m.id) + "</td><td>" + esc(m.name) + "</td><td>" + esc(m.code || "") + "</td><td>" + esc(m.gender || "") +
+        "</td><td>" + esc(m.age == null ? "" : m.age) + "</td><td>" + esc(ns ? NOSTAY : (m.house || "")) +
+        "</td><td>" + esc(m.room_no || "—") + "</td><td>" + esc(m.teacher_name || "") +
+        "</td><td>" + esc(m.leader_name || "") + "</td></tr>";
+    }).join("") : '<tr><td colspan="9" style="text-align:center;color:var(--faint)">没有匹配的人</td></tr>') +
+    "</tbody></table></div>" +
+    (list.length ? '<p class="hint">显示 ' + list.length + " 人</p>" : "");
+}
+function wireMembers(){
+  var q = $("memQ");
+  if(!q) return;
+  var t = null;
+  q.oninput = function(){
+    clearTimeout(t);
+    t = setTimeout(function(){ memQuery = q.value.trim(); renderTab(); var n = $("memQ"); if(n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 220);
+  };
+}
+
+/* ================= 账号与权限 / 操作日志 见 accounts.js ================= */
+function fmtTime(s){
+  if(!s) return "—";
+  try{
+    var d = new Date(s);
+    if(isNaN(d.getTime())) return String(s).slice(0, 16).replace("T", " ");
+    return (d.getMonth() + 1) + "-" + d.getDate() + " " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  }catch(e){ return "—"; }
+}
+
+/* ================= 导师房间查询（生活老师只读） ================= */
+var TQ = { pick: "", draft: null };
+function tqGroupsHtml(selected){
+  var groups = [], gmap = {};
+  TQ_FIELDS.forEach(function(f){
+    if(!gmap[f.grp]){ gmap[f.grp] = { name: f.grp, items: [] }; groups.push(gmap[f.grp]); }
+    gmap[f.grp].items.push(f);
+  });
+  var h = '<div class="tqgroups">';
+  groups.forEach(function(g){
+    h += '<div class="tqgrp"><b>' + esc(g.name) + '</b><div class="tqchks">';
+    g.items.forEach(function(f){
+      var on = selected.indexOf(f.key) >= 0;
+      h += '<label class="tqchk' + (f.sens ? " sens" : "") + '"><input type="checkbox" data-tqf="' + esc(f.key) + '"' + (on ? " checked" : "") + ">" +
+        "<span>" + esc(f.label) + "</span>" + (f.sens ? "<em>敏感</em>" : "") + "</label>";
+    });
+    h += "</div></div>";
+  });
+  return h + "</div>";
+}
+function tqSavedMeta(){
+  var rows = (PERIOD && PERIOD.swRows) || [];
+  for(var i = 0; i < rows.length; i++){
+    if(rows[i] && String(rows[i].key) === TQ_KEY){
+      return "上次保存：" + (rows[i].updated_by || "管理员") + " · " + fmtTime(rows[i].updated_at);
+    }
+  }
+  return "还没保存过 · 当前用默认字段（姓名、性别、年龄、楼阁、房号）";
+}
+function viewMentorRooms(){
+  if(!DB.ready) return '<div class="empty"><b>正在读取</b>稍等一下</div>';
+  var teachers = tqTeachers();
+  if(!TQ.pick || teachers.indexOf(TQ.pick) < 0) TQ.pick = teachers[0] || "";
+  var draft = TQ.draft || tqSelected();
+  var selOpt = teachers.map(function(n){
+    var kids = DB.members.filter(function(m){ return String(m.teacher_name || "").trim() === n; }).length;
+    return '<option value="' + esc(n) + '"' + (n === TQ.pick ? " selected" : "") + ">" + esc(n) + "（" + kids + " 人）</option>";
+  }).join("");
+  var html = '<div class="hd"><div><h2>导师房间查询</h2><p>生活老师手机上只看自己负责的孩子；这里点选他们能看到哪些信息，并且只能看、不能改。</p></div></div>';
+  if(PERIOD.ro) html += '<div class="note" style="margin-bottom:12px">正在看往期存档：字段设置只能在进行中的期修改，下面只能预览。</div>';
+  html += '<div class="card"><h3>1. 点选生活老师可以看到的信息</h3>' +
+    '<p class="sub">勾选哪些，老师手机端「房间查询」就只显示哪些。红色为敏感信息，勾上老师就能看到，请谨慎。</p>' +
+    tqGroupsHtml(draft) +
+    '<div class="tqops"><button class="btn primary" style="width:auto;margin:0" id="tqSave"' + (PERIOD.ro ? " disabled" : "") + '>保存字段设置</button>' +
+    '<button class="btn sm" id="tqReset">恢复默认</button>' +
+    '<span class="tqstat" id="tqStat">已选 ' + draft.length + " 项 · " + esc(tqSavedMeta()) + "</span></div></div>";
+  html += '<div class="card" style="margin-top:12px"><div class="tqprevhead"><h3>2. 老师端效果预览</h3>' +
+    '<label class="tqpicksel">预览老师 <select id="tqTeacher">' + selOpt + "</select></label></div>" +
+    '<p class="sub">下面就是该老师手机登录后「房间查询」页看到的样子（只读，按房间分组）；换房后名单会自动增减。</p>' +
+    '<div id="tqPreview" class="tqpreview">' + tqRoomCardsHtml(TQ.pick, draft, { extraHint: "以上为生活老师手机端看到的效果" }) + "</div>" +
+    '<p class="hint" style="margin-top:8px">说明：房间查询按房间分组展示，所以「楼阁 + 房号」会作为分组标题始终显示；其他每一项都可以单独勾选或取消。</p></div>';
+  return html;
+}
+function wireMentorRooms(){
+  if(TQ.draft == null) TQ.draft = tqSelected().slice();
+  var box = $("aMain");
+  function readDraft(){
+    var arr = [];
+    var ins = box.querySelectorAll("input[data-tqf]");
+    for(var i = 0; i < ins.length; i++){
+      if(ins[i].checked){
+        var k = ins[i].getAttribute("data-tqf");
+        if(TQ_ORDER[k] != null) arr.push(k);
+      }
+    }
+    arr.sort(function(a, b){ return TQ_ORDER[a] - TQ_ORDER[b]; });
+    return arr;
+  }
+  function repaintPreview(){
+    var p = $("tqPreview");
+    if(p) p.innerHTML = tqRoomCardsHtml(TQ.pick, TQ.draft, { extraHint: "以上为生活老师手机端看到的效果" });
+    var st = $("tqStat");
+    if(st) st.textContent = "已选 " + TQ.draft.length + " 项 · " + tqSavedMeta();
+  }
+  var ins = box.querySelectorAll("input[data-tqf]");
+  for(var i = 0; i < ins.length; i++){
+    ins[i].onchange = function(){ TQ.draft = readDraft(); repaintPreview(); };
+  }
+  var ts = $("tqTeacher");
+  if(ts) ts.onchange = function(){ TQ.pick = ts.value; repaintPreview(); };
+  var rst = $("tqReset");
+  if(rst) rst.onclick = function(){
+    TQ.draft = TQ_DEFAULT.slice();
+    var ins2 = box.querySelectorAll("input[data-tqf]");
+    for(var j = 0; j < ins2.length; j++){
+      ins2[j].checked = TQ_DEFAULT.indexOf(ins2[j].getAttribute("data-tqf")) >= 0;
+    }
+    repaintPreview();
+    toast("已恢复默认勾选，点「保存字段设置」后生效", "ok");
+  };
+  var sv = $("tqSave");
+  if(sv) sv.onclick = saveTqFields;
+}
+async function saveTqFields(){
+  var keys = (TQ.draft || []).slice().sort(function(a, b){ return TQ_ORDER[a] - TQ_ORDER[b]; });
+  if(!keys.length){ toast("至少勾选一项给老师看", "bad"); return; }
+  if(PERIOD.ro){ toast("往期存档不能改", "bad"); return; }
+  var btn = $("tqSave");
+  if(btn){ btn.disabled = true; btn.textContent = "正在保存…"; }
+  try{
+    var oldKeys = tqSelected();
+    var row = {
+      id: "sw-" + PERIOD.id + "-" + TQ_KEY, period_id: PERIOD.id, key: TQ_KEY, is_on: true,
+      val: JSON.stringify(keys), updated_at: new Date().toISOString(),
+      updated_by: (auth.me && auth.me.name) || "管理员"
+    };
+    await TB("fy_switches").upsert([row], { onConflict: "id" });
+    PERIOD.swRows = (PERIOD.swRows || []).filter(function(r){ return String(r.key) !== TQ_KEY; }).concat([row]);
+    await audit("tq.save", TQ_KEY,
+      { fields: oldKeys.map(function(k){ var d = tqFieldDef(k); return d ? d.label : k; }) },
+      { fields: keys.map(function(k){ var d = tqFieldDef(k); return d ? d.label : k; }), count: keys.length });
+    renderTab();
+    toast("字段设置已保存，生活老师端自动刷新后按新字段显示", "ok");
+  }catch(e){
+    toast("保存失败：" + (e.message || "网络异常"), "bad");
+    if(btn){ btn.disabled = false; btn.textContent = "保存字段设置"; }
+  }
+}
+
+/* ================= 占位（稍后开发的功能，先把框架留好） ================= */
+function viewFrame(){
+  var t = visibleTabs().filter(function(x){ return x.k === curTab; })[0] || { t: "" };
+  return '<div class="hd"><div><h2>' + esc(t.t) + '</h2><p>' + esc(PERIOD.label) + ' · 功能预留，稍后上线</p></div></div>' +
+    '<div class="card soon"><h3>这一页先占个位</h3><p class="sub">' + esc(t.soon || "") + '</p>' +
+    '<p class="hint">菜单和入口已经留好，功能做好之后直接放在这里，不用再改导航。</p></div>';
+}
+function viewSoon(){
+  var t = visibleTabs().filter(function(x){ return x.k === curTab; })[0] || { t: "" };
+  var body = {
+    transfer: ["登记换房", "换房会同时做两件事：写一条换房流水、把孩子挪到新房间（从某天起生效）。历史记录不改写，已经查过的那晚还在老房间。", "两人对调不做，只支持搬到有空床的房间。"],
+    export: ["导出表格", "五个维度：① 按孩子 ② 房间问题 ③ 每晚明细 ④ 异常汇总 ⑤ 换房记录。导出在后台做，队长端不提供下载。", "导出会带生活老师、队长，方便交班。"],
+    audit: ["操作日志", "谁在什么时候导入了名单、改了什么，都留在这里。记录只增不删。", "下一步开放。"]
+  }[curTab] || ["", "", ""];
+  return '<div class="hd"><div><h2>' + esc(t.t) + '</h2><p>这一步还没开放</p></div></div>' +
+    '<div class="card soon"><h3>' + esc(body[0]) + "</h3><p class=\"sub\">" + esc(body[1]) + "</p>" +
+    (body[2] ? '<p class="hint">' + esc(body[2]) + "</p>" : "") +
+    '<div class="note" style="margin-top:12px">当前进度：登录、后台骨架、导入名单、房态已完成。这一块在下一步做。</div></div>';
+}
+
+/* ================= 期管理 ================= */
+/* 一期一份数据：new period -> active，旧期 archived 只读；账号权限沿用 */
+function viewPeriods(){
+  renderPeriods();
+  return '<div class="empty"><b>正在读取各期</b>稍等一下</div>';
+}
+
+function periodNameGuess(){
+  var last = PERIODS[PERIODS.length - 1];
+  var m = last && String(last.id).match(/^(.*?)(\d+)$/);
+  if(m) return m[1] + (parseInt(m[2], 10) + 1);
+  var y = new Date().getFullYear();
+  return String(y).slice(2) + "-1";
+}
+function periodDateGuess(){
+  var last = PERIODS[PERIODS.length - 1] || PERIOD;
+  var s = dShift(last.end || todayStr(), 1);
+  return { s: s, e: dShift(s, 5) };
+}
+
+async function renderPeriods(){
+  var box = $("aMain");
+  if(!box) return;
+  var rows = [], mems = [], err = "";
+  try{
+    rows = await sel("fy_periods");
+    mems = await sel("fy_members");
+  }catch(e){ err = e.message || "网络异常"; }
+  if(rows.length){
+    PERIODS = rows.map(normPeriod).sort(function(a, b){ return String(a.start).localeCompare(String(b.start)); });
+  }
+  var cnt = {};
+  (mems || []).forEach(function(m){
+    if(m.deleted) return;
+    cnt[m.period_id] = (cnt[m.period_id] || 0) + 1;
+  });
+  var act = activePeriod();
+  var list = PERIODS.slice().reverse();
+
+  var html = (PERIOD.ro ? roBar() : "") + '<div class="hd"><div><h2>期管理</h2><p>一期一份数据，互不影响 · 现在进行中的是 ' +
+    (act ? esc(act.label) + "（" + esc(md(act.start)) + " – " + esc(md(act.end)) + "）" : "还没有") + "</p></div></div>";
+  if(err) html += '<div class="note bad">读不到期列表：' + esc(err) + "</div>";
+
+  /* 进行中的一期：存档入口 */
+  if(act){
+    var n = cnt[act.id] || 0;
+    html += '<div class="card livecard"><h3>进行中 · ' + esc(act.label) + "</h3>" +
+      '<p class="sub">' + esc(act.start) + " 至 " + esc(act.end) + " · " + n + " 人 · " +
+      (act.id === PERIOD.id ? "就是你现在看的这一期" : "你现在看的是别的期，切过去才能改") + "</p>" +
+      '<div class="bar">' +
+        (act.id === PERIOD.id ? "" : '<button class="btn sm" onclick="switchPeriod(\'' + esc(act.id) + '\')">切到这一期</button>') +
+        '<button class="btn sm" onclick="openPeriodExport(\'' + esc(act.id) + '\')">导出这一期</button>' +
+        '<button class="btn sm" onclick="archivePeriod(\'' + esc(act.id) + '\')">存档本期</button>' +
+      "</div></div>";
+  }else if(PERIODS.length){
+    html += '<div class="note warn">现在没有进行中的一期。新建一期，或把某一期重新设为进行中。</div>';
+  }
+
+  /* 全部期 */
+  html += '<div class="card" style="margin-top:12px"><h3>各期 <span class="cnt">' + PERIODS.length + " 期</span></h3>" +
+    '<p class="sub">存档的期只读：能看进度、点明细、导出表格，不能改名单和记录。</p>' +
+    '<div class="tblwrap"><table><thead><tr><th>期</th><th>起止</th><th>报到日</th><th>人数</th><th>状态</th><th>操作</th></tr></thead><tbody>';
+  if(!list.length){
+    html += '<tr><td colspan="6" style="text-align:center;color:var(--faint)">还没有任何一期</td></tr>';
+  }
+  list.forEach(function(p){
+    var isView = p.id === PERIOD.id, isAct = p.status === "active";
+    html += "<tr" + (isView ? ' class="prow-on"' : "") + ">" +
+      "<td><b>" + esc(p.label) + "</b>" + (isView ? ' <span class="tag b">正在看</span>' : "") + "</td>" +
+      "<td>" + esc(md(p.start)) + " – " + esc(md(p.end)) + "</td>" +
+      "<td>" + esc(md(p.arrive || p.start)) +
+        (isAct ? ' <button class="lk" onclick="editArriveDay(\'' + esc(p.id) + '\')">改</button>' : "") + "</td>" +
+      "<td>" + (cnt[p.id] || 0) + " 人</td>" +
+      '<td><span class="tag ' + (isAct ? "ok" : "") + '">' + (isAct ? "进行中" : "已存档") + "</span></td>" +
+      '<td class="wrap"><button class="btn sm" onclick="' +
+        (isView ? 'goTab(\'overview\')' : "switchPeriod('" + esc(p.id) + "')") + '">' + (isView ? "看概览" : "查看") + "</button> " +
+        '<button class="btn sm" onclick="openPeriodExport(\'' + esc(p.id) + '\')">导出</button>' +
+        (isAct ? " " : ' <button class="btn sm" onclick="unarchivePeriod(\'' + esc(p.id) + '\')">设为进行中</button>') +
+      "</td></tr>";
+  });
+  html += "</tbody></table></div></div>";
+
+  /* 新建下一期 */
+  var g = periodDateGuess();
+  html += '<div class="card" style="margin-top:12px"><h3>新建下一期</h3>' +
+    '<p class="sub">新建后它就是进行中的一期：队长和后台默认进这一期，上一期自动转存档、只读。' +
+    '登录账号和权限沿用，不用重建；名单进去之后单独导入。</p>' +
+    '<div class="grid g4" style="gap:10px;margin-top:8px">' +
+      '<label class="f" style="margin:0"><span>期名（也是营员编号前缀）</span><input id="npName" maxlength="20" value="' + esc(periodNameGuess()) + '"></label>' +
+      '<label class="f" style="margin:0"><span>开始</span><input id="npStart" type="date" value="' + esc(g.s) + '"></label>' +
+      '<label class="f" style="margin:0"><span>结束</span><input id="npEnd" type="date" value="' + esc(g.e) + '"></label>' +
+      '<label class="f" style="margin:0"><span>报到日（默认开营当天）</span><input id="npArrive" type="date" value="' + esc(g.s) + '"></label>' +
+    "</div>" +
+    '<button class="btn primary" id="npGo" style="margin-top:12px">新建并设为进行中</button>' +
+    '<p class="hint">新一期是空的：名单、房间、查房记录都要重新导入和记录。旧期数据一条不删，随时能切回来看。</p>' +
+    "</div>";
+  box.innerHTML = html;
+  var go = $("npGo");
+  if(go) go.onclick = createPeriod;
+}
+
+function wirePeriods(){
+  var b = $("npGo");
+  if(b) b.onclick = createPeriod;
+}
+
+async function createPeriod(){
+  var btn = $("npGo");
+  var nm = (($("npName") || {}).value || "").trim().replace(/\s/g, "");
+  var s = ($("npStart") || {}).value || "", e = ($("npEnd") || {}).value || "";
+  var ar = ($("npArrive") || {}).value || s;
+  if(!nm) return toast("给这一期起个名字，比如 26-3", "bad");
+  if(!/^[A-Za-z0-9_\-]+$/.test(nm)) return toast("期名只能用字母、数字、短横，别用空格和符号", "bad");
+  if(nm.length > 20) return toast("期名太长了，20 个字符以内", "bad");
+  if(!s || !e) return toast("起止日期都要填", "bad");
+  if(s > e) return toast("结束日期不能早于开始日期", "bad");
+  if(ar && (ar < dShift(s, -3) || ar > e)) return toast("报到日应在开营前后几天之内", "bad");
+  if(periodById(nm)) return toast("已经有叫「" + nm + "」的一期了，换个名字", "bad");
+
+  var act = activePeriod();
+  var msg = "新建「" + nm + "」期：" + s + " 至 " + e + "。\n\n" +
+    "它将成为进行中的一期" + (act ? "，现在的「" + act.label + "」自动存档、只读" : "") + "。\n" +
+    "登录账号和权限沿用，队长按名字自动绑到新名单。\n\n" +
+    "新一期是空的，接着要导入这一期的名单。";
+  if(!window.confirm(msg)) return;
+
+  if(btn){ btn.disabled = true; btn.textContent = "正在新建…"; }
+  try{
+    await TB("fy_periods").insert([{ id: nm, name: nm, start_date: s, end_date: e, arrive_date: ar, status: "active" }]);
+    for(var i = 0; i < PERIODS.length; i++){
+      if(PERIODS[i].id !== nm && PERIODS[i].status === "active"){
+        await TB("fy_periods").update({ status: "archived" }).eq("id", PERIODS[i].id);
+      }
+    }
+    await audit("period.manage", nm, act ? { active: act.id } : null, { start: s, end: e, status: "active" });
+    toast("「" + nm + "」已建好，正在切过去", "ok");
+    switchPeriod(nm, "import");
+  }catch(err){
+    if(btn){ btn.disabled = false; btn.textContent = "新建并设为进行中"; }
+    window.alert("新建没成功：" + (err && err.message ? err.message : "网络异常") + "\n\n可能已经建了一半，刷新页面看「期管理」。");
+  }
+}
+
+/* 改报到日：默认是开营当天，个别期提前一天到、或第二天才开营时用得上 */
+async function editArriveDay(id){
+  var p = periodById(id);
+  if(!p) return;
+  var cur = p.arrive || p.start;
+  var v = window.prompt("「" + p.label + "」的报到日（yyyy-mm-dd）\n\n报到登记只在当天做一次，" +
+    "预计到达时间也按这一天分档。", cur);
+  if(v == null) return;
+  v = String(v).trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) return toast("日期要写成 2026-12-13 这样", "bad");
+  if(v < dShift(p.start, -3) || v > p.end) return toast("报到日应在开营前后几天之内", "bad");
+  try{
+    await TB("fy_periods").update({ arrive_date: v }).eq("id", id);
+    await audit("period.arrive", id, { arrive: cur }, { arrive: v });
+    toast("报到日改为 " + md(v), "ok");
+    if(PERIOD.id === id) switchPeriod(id, "arrivals");
+    else renderTab();
+  }catch(e){
+    toast("改报到日失败：" + (e && e.message ? e.message : "网络异常"), "bad");
+  }
+}
+
+async function archivePeriod(id){
+  var p = periodById(id);
+  if(!p) return;
+  if(p.status === "archived") return toast("这一期已经存档了", "ok");
+  if(!window.confirm("存档「" + p.label + "」？\n\n存档后这一期只读：名单、查房、换房都不能再改，" +
+    "但随时能切回来看进度、点明细、导出表格。数据一条不删。")) return;
+  try{
+    await TB("fy_periods").update({ status: "archived" }).eq("id", id);
+    await audit("period.manage", id, { status: "active" }, { status: "archived" });
+    toast("已存档", "ok");
+    var act = activePeriod();
+    if(PERIOD.id === id) switchPeriod(act ? act.id : id);
+    else renderTab();
+  }catch(e){
+    window.alert("存档没成功：" + (e && e.message ? e.message : "网络异常"));
+  }
+}
+
+async function unarchivePeriod(id){
+  var p = periodById(id);
+  if(!p) return;
+  if(!window.confirm("把「" + p.label + "」重新设为进行中？\n\n进行中的只允许有一期，现在的进行中会自动转存档。")) return;
+  try{
+    await TB("fy_periods").update({ status: "active" }).eq("id", id);
+    var act = activePeriod();
+    for(var i = 0; i < PERIODS.length; i++){
+      if(PERIODS[i].id !== id && PERIODS[i].status === "active"){
+        await TB("fy_periods").update({ status: "archived" }).eq("id", PERIODS[i].id);
+      }
+    }
+    await audit("period.manage", id, act ? { active: act.id } : null, { status: "active" });
+    toast("已切回进行中", "ok");
+    switchPeriod(id);
+  }catch(e){
+    window.alert("没成功：" + (e && e.message ? e.message : "网络异常"));
+  }
+}
+
+function openPeriodExport(id){
+  if(id === PERIOD.id) return goTab("export");
+  switchPeriod(id, "export");
+}
+
+/* ================= 队长端 见 leader.js ================= */
+
+/* ================= 事件绑定 ================= */
+document.addEventListener("DOMContentLoaded", function(){
+  var go = $("lGo");
+  if(go) go.onclick = doLogin;
+  var lName = $("lName");
+  if(lName) lName.addEventListener("keydown", function(e){ if(e.key === "Enter") $("lPwd").focus(); });
+  var lPwd = $("lPwd");
+  if(lPwd) lPwd.addEventListener("keydown", function(e){ if(e.key === "Enter") doLogin(); });
+  var spGo = $("spGo");
+  if(spGo) spGo.onclick = doSetPwd;
+  var sp2 = $("spPwd2");
+  if(sp2) sp2.addEventListener("keydown", function(e){ if(e.key === "Enter") doSetPwd(); });
+  var sl = $("sLogout");
+  if(sl) sl.onclick = function(){
+    if(window.confirm("退出登录？下次要用账号密码重新登。")) logout();
+  };
+  var ld = $("ldLogout");
+  if(ld) ld.onclick = function(){ if(window.confirm("退出登录？")) logout(); };
+});
+
+/* ================= 状态与提示词（全局配置，不分期；存 fy_statuses / fy_status_notes） ================= */
+function stToneName(tone){
+  for(var i = 0; i < ST_TONES.length; i++) if(ST_TONES[i][0] === tone) return ST_TONES[i][1];
+  return "灰色 · 其他";
+}
+function stTagHtml(tone){
+  var k = tone === "ok" ? "ok" : tone === "danger" ? "bad" : tone === "warn" ? "warn" : tone === "info" ? "b" : "";
+  return '<span class="tag' + (k ? " " + k : "") + '">' + esc(stToneName(tone)) + "</span>";
+}
+function stOpts(sel, withNone){
+  var h = withNone ? '<option value=""' + (!sel ? " selected" : "") + ">通用（所有状态都显示）</option>" : "";
+  stSorted(stAll()).forEach(function(s){
+    h += '<option value="' + esc(s.id) + '"' + (String(sel || "") === s.id ? " selected" : "") + ">" +
+      esc(s.name) + (s.active === false ? "（已停用）" : "") + "</option>";
+  });
+  return h;
+}
+function viewStatuses(){
+  if(!can("status.manage")) return '<div class="empty"><b>没有权限</b>找管理员开「状态与提示词」这一项</div>';
+  var sts = stSorted(stAll());
+  var notes = STCFG.notes.slice();
+  var html = '<div class="hd"><div><h2>状态与提示词</h2><p>队长查房时点的「基础状态」及其「备注提示词」，以及「报房间问题」可选的问题类型 · 全营通用、不分期 · 改完队长端一分钟内自动跟着变</p></div></div>';
+  if(STCFG.err) html += '<div class="note bad">配置读不出来（' + esc(STCFG.err) + '），现在页面上是内置默认值，先别改；网络好了刷新本页。</div>';
+
+  /* ---- 基础状态 ---- */
+  html += '<div class="card"><h3>基础状态 <span class="cnt">' + sts.length + ' 个</span></h3>' +
+    '<p class="sub">表格顺序就是队长手机上点选弹层里的顺序。标了「算异常」的状态会计入异常数、连续 N 天提醒并按颜色标出来；停用后队长端不再出现，历史记录仍按名字照常显示。</p>' +
+    '<div class="tblwrap"><table class="sttbl"><thead><tr><th>顺序</th><th>状态名称</th><th>颜色</th><th>算异常</th><th>是否启用</th><th>操作</th></tr></thead><tbody>';
+  sts.forEach(function(s, i){
+    var isOk = s.id === "ok";
+    html += '<tr><td class="ord">' + (i + 1) + "</td>" +
+      "<td><b>" + esc(s.name) + "</b> " + stTagHtml(s.tone) + (s.active === false ? ' <span class="tag">已停用</span>' : "") + "</td>" +
+      '<td><select onchange="stSetTone(\'' + esc(s.id) + '\', this.value)">' +
+        ST_TONES.map(function(t){ return '<option value="' + t[0] + '"' + (s.tone === t[0] ? " selected" : "") + ">" + esc(t[1]) + "</option>"; }).join("") +
+      "</select></td>" +
+      "<td>" + (isOk ? '<span class="hint">固定不算异常</span>' :
+        '<input type="checkbox"' + (s.bad !== false ? " checked" : "") + ' onchange="stSetBad(\'' + esc(s.id) + '\', this.checked)">') + "</td>" +
+      '<td><span class="tag ' + (s.active === false ? "" : "ok") + '">' + (s.active === false ? "停用中" : "启用中") + "</span></td>" +
+      '<td class="wrap">' +
+        '<button class="lk" onclick="stMoveStatus(\'' + esc(s.id) + '\', -1)">上移</button>' +
+        '<button class="lk" onclick="stMoveStatus(\'' + esc(s.id) + '\', 1)">下移</button>' +
+        '<button class="lk" onclick="stRenameStatus(\'' + esc(s.id) + '\')">改名</button>' +
+        (isOk ? "" : '<button class="lk' + (s.active === false ? "" : " danger") + '" onclick="stToggleStatus(\'' + esc(s.id) + '\')">' + (s.active === false ? "启用" : "停用") + "</button>") +
+      "</td></tr>";
+  });
+  html += "</tbody></table></div>" +
+    '<div class="bar" style="margin-top:12px;align-items:center;flex-wrap:wrap">' +
+      '<input id="nsName" maxlength="10" placeholder="新状态名称，如：过敏" style="height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:13px;width:200px">' +
+      '<select id="nsTone" style="height:36px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:0 8px;font-size:13px">' +
+        ST_TONES.map(function(t){ return '<option value="' + t[0] + '"' + (t[0] === "warn" ? " selected" : "") + ">" + esc(t[1]) + "</option>"; }).join("") +
+      "</select>" +
+      '<label style="display:flex;align-items:center;gap:5px;font-size:13px;color:var(--sub)"><input type="checkbox" id="nsBad" checked> 算异常</label>' +
+      '<button class="btn sm" id="nsAdd">＋ 新增状态</button>' +
+    "</div>" +
+    '<p class="hint">新加的状态排在最后，队长手机上一分钟内自动出现。内置 4 个状态不能删，不想用可以「停用」；「无状况」是默认正常状态，不能停用、也不算异常。</p>' +
+  "</div>";
+
+  /* ---- 备注提示词：按状态分组 ---- */
+  function sortedNotes(list){
+    return list.slice().sort(function(a, b){
+      var d = (a.sort || 0) - (b.sort || 0);
+      if(d) return d;
+      try{ return String(a.text || "").localeCompare(String(b.text || ""), "zh-Hans-CN"); }catch(e){ return 0; }
+    });
+  }
+  function noteTable(list){
+    if(!list.length) return '<div class="emptyline">还没有提示词</div>';
+    return '<div class="tblwrap"><table class="sttbl"><thead><tr><th>提示词</th><th>归属状态</th><th>操作</th></tr></thead><tbody>' +
+      list.map(function(n){
+        return "<tr><td><b>" + esc(n.text) + "</b></td>" +
+          '<td><select onchange="stSetNoteStatus(\'' + esc(n.id) + '\', this.value)">' + stOpts(n.status_id, true) + "</select></td>" +
+          '<td class="wrap">' +
+            '<button class="lk" onclick="stMoveNote(\'' + esc(n.id) + '\', -1)">上移</button>' +
+            '<button class="lk" onclick="stMoveNote(\'' + esc(n.id) + '\', 1)">下移</button>' +
+            '<button class="lk" onclick="stRenameNote(\'' + esc(n.id) + '\')">改名</button>' +
+            '<button class="lk danger" onclick="stDelNote(\'' + esc(n.id) + '\')">删除</button>' +
+          "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+  html += '<div class="card" style="margin-top:12px"><h3>备注提示词 <span class="cnt">' + notes.length + ' 条</span></h3>' +
+    '<p class="sub">队长在弹层里选中某个状态后，只显示挂在这个状态下的提示词 + 通用提示词；点一下追加进备注框，备注仍可手打。删除提示词不影响已经写进历史备注的文字。</p>';
+  var known = {};
+  sts.forEach(function(s){
+    known[s.id] = 1;
+    var list = sortedNotes(notes.filter(function(n){ return n.status_id === s.id; }));
+    html += '<div class="stgrp"><h4>' + esc(s.name) + " " + stTagHtml(s.tone) +
+      (s.active === false ? ' <span class="tag">已停用</span>' : "") +
+      ' <span class="cnt">' + list.length + " 条</span></h4>" + noteTable(list) + "</div>";
+  });
+  var uni = sortedNotes(notes.filter(function(n){ return !n.status_id; }));
+  html += '<div class="stgrp"><h4>通用 <span class="tag b">所有状态都显示</span> <span class="cnt">' + uni.length + " 条</span></h4>" + noteTable(uni) + "</div>";
+  var orphan = sortedNotes(notes.filter(function(n){ return n.status_id && !known[n.status_id]; }));
+  if(orphan.length){
+    html += '<div class="stgrp"><h4>其他（对应状态已不存在） <span class="cnt">' + orphan.length + " 条</span></h4>" + noteTable(orphan) + "</div>";
+  }
+  html += '<div class="bar" style="margin-top:12px;align-items:center;flex-wrap:wrap">' +
+      '<input id="nnText" maxlength="20" placeholder="新提示词，如：头晕" style="height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:13px;width:220px">' +
+      '<select id="nnStatus" style="height:36px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:0 8px;font-size:13px">' + stOpts("", true) + "</select>" +
+      '<button class="btn sm" id="nnAdd">＋ 新增提示词</button>' +
+    "</div>" +
+    '<p class="hint">归属选「通用」就所有状态都显示；选某个状态就只在该状态下出现（例如「发烧」只挂在「身体不适」下）。</p>' +
+  "</div>";
+
+  /* ---- 报房间问题类型 ---- */
+  var rks = rkSorted(rkAll());
+  html += '<div class="card" style="margin-top:12px"><h3>报房间问题类型 <span class="cnt">' + rks.length + ' 个</span></h3>' +
+    '<p class="sub">队长在房间里点「报房间问题」时选的问题类型。表格顺序就是手机上的按钮顺序；停用后队长端不再出现，历史记录仍按名字照常显示；至少要留一个启用中的类型。</p>' +
+    '<div class="tblwrap"><table class="sttbl"><thead><tr><th>顺序</th><th>类型名称</th><th>颜色</th><th>是否启用</th><th>操作</th></tr></thead><tbody>';
+  rks.forEach(function(k, i){
+    html += '<tr><td class="ord">' + (i + 1) + "</td>" +
+      "<td><b>" + esc(k.name) + "</b> " + stTagHtml(k.tone) + (k.active === false ? ' <span class="tag">已停用</span>' : "") + "</td>" +
+      '<td><select onchange="rkSetTone(\'' + esc(k.id) + '\', this.value)">' +
+        ST_TONES.map(function(t){ return '<option value="' + t[0] + '"' + (k.tone === t[0] ? " selected" : "") + ">" + esc(t[1]) + "</option>"; }).join("") +
+      "</select></td>" +
+      '<td><span class="tag ' + (k.active === false ? "" : "ok") + '">' + (k.active === false ? "停用中" : "启用中") + "</span></td>" +
+      '<td class="wrap">' +
+        '<button class="lk" onclick="rkMoveKind(\'' + esc(k.id) + '\', -1)">上移</button>' +
+        '<button class="lk" onclick="rkMoveKind(\'' + esc(k.id) + '\', 1)">下移</button>' +
+        '<button class="lk" onclick="rkRenameKind(\'' + esc(k.id) + '\')">改名</button>' +
+        '<button class="lk' + (k.active === false ? "" : " danger") + '" onclick="rkToggleKind(\'' + esc(k.id) + '\')">' + (k.active === false ? "启用" : "停用") + "</button>" +
+      "</td></tr>";
+  });
+  html += "</tbody></table></div>" +
+    '<div class="bar" style="margin-top:12px;align-items:center;flex-wrap:wrap">' +
+      '<input id="rkName" maxlength="10" placeholder="新类型名称，如：空调问题" style="height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:13px;width:200px">' +
+      '<select id="rkTone" style="height:36px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:0 8px;font-size:13px">' +
+        ST_TONES.map(function(t){ return '<option value="' + t[0] + '"' + (t[0] === "warn" ? " selected" : "") + ">" + esc(t[1]) + "</option>"; }).join("") +
+      "</select>" +
+      '<button class="btn sm" id="rkAdd">＋ 新增类型</button>' +
+    "</div>" +
+    '<p class="hint">新加的类型排在最后，队长手机上一分钟内自动出现。内置 3 个类型不能删，不想用可以「停用」。</p>' +
+  "</div>";
+  return html;
+}
+
+function wireStatuses(){
+  var nsAdd = $("nsAdd"), nnAdd = $("nnAdd"), rkAdd = $("rkAdd");
+  if(nsAdd) nsAdd.onclick = stAddStatus;
+  if(nnAdd) nnAdd.onclick = stAddNote;
+  if(rkAdd) rkAdd.onclick = rkAddKind;
+  var n1 = $("nsName");
+  if(n1) n1.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); stAddStatus(); } });
+  var n2 = $("nnText");
+  if(n2) n2.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); stAddNote(); } });
+  var n3 = $("rkName");
+  if(n3) n3.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); rkAddKind(); } });
+}
+
+function stFail(e){ toast("保存失败：" + (e && e.message ? e.message : "网络异常"), "bad"); }
+function stNewId(prefix){ return prefix + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+async function stRefreshView(msg){
+  var ok = await loadStatusCfg(true);
+  renderTab();
+  if(!ok) toast("改动已写入，但重新读取失败：" + (STCFG.err || "网络异常"), "bad");
+  else if(msg) toast(msg, "ok");
+}
+function stNameTaken(name, exceptId){
+  return STCFG.statuses.some(function(s){ return s.id !== exceptId && s.name === name; });
+}
+
+async function stAddStatus(){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var elx = $("nsName");
+  var name = elx ? String(elx.value || "").trim() : "";
+  if(!name) return toast("先填状态名称", "bad");
+  if(name.length > 10) return toast("状态名称最多 10 个字", "bad");
+  if(stNameTaken(name)) return toast("已经有叫「" + name + "」的状态了", "bad");
+  var tone = $("nsTone") ? $("nsTone").value : "warn";
+  if(!ST_TONE_KEYS[tone]) tone = "warn";
+  var bad = $("nsBad") ? !!$("nsBad").checked : true;
+  var maxSort = 0;
+  STCFG.statuses.forEach(function(s){ if((s.sort || 0) > maxSort) maxSort = s.sort || 0; });
+  var row = { id: stNewId("st"), name: name, tone: tone, bad: bad, sort: maxSort + 10, active: true };
+  try{
+    await TB("fy_statuses").insert([row]);
+    audit("status.add", "状态「" + name + "」", null, row);
+    await stRefreshView("已新增状态「" + name + "」，队长刷新页面就能点到");
+  }catch(e){ stFail(e); }
+}
+async function stRenameStatus(id){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var s = stById(id);
+  if(!s) return;
+  var v = window.prompt("状态名称（最多 10 个字）\n\n改名后队长端和历史记录都显示新名字。", s.name);
+  if(v === null) return;
+  v = String(v).trim();
+  if(!v) return toast("名称不能为空", "bad");
+  if(v.length > 10) return toast("状态名称最多 10 个字", "bad");
+  if(v === s.name) return;
+  if(stNameTaken(v, id)) return toast("已经有叫「" + v + "」的状态了", "bad");
+  try{
+    await TB("fy_statuses").update({ name: v }).eq("id", id);
+    audit("status.edit", "状态「" + s.name + "」改为「" + v + "」", { name: s.name }, { name: v });
+    await stRefreshView("已改名为「" + v + "」");
+  }catch(e){ stFail(e); }
+}
+async function stSetTone(id, tone){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var s = stById(id);
+  if(!s || !ST_TONE_KEYS[tone] || s.tone === tone) return;
+  try{
+    await TB("fy_statuses").update({ tone: tone }).eq("id", id);
+    audit("status.edit", "状态「" + s.name + "」配色", { tone: s.tone }, { tone: tone });
+    await stRefreshView("「" + s.name + "」颜色已改");
+  }catch(e){ stFail(e); }
+}
+async function stSetBad(id, bad){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  if(id === "ok"){ renderTab(); return toast("「" + stName("ok") + "」是默认正常状态，不能算异常", "bad"); }
+  var s = stById(id);
+  if(!s) return;
+  bad = !!bad;
+  if((s.bad !== false) === bad) return;
+  try{
+    await TB("fy_statuses").update({ bad: bad }).eq("id", id);
+    audit("status.edit", "状态「" + s.name + "」" + (bad ? "算异常" : "不算异常"), { bad: s.bad !== false }, { bad: bad });
+    await stRefreshView("「" + s.name + "」已设为" + (bad ? "算异常" : "不算异常"));
+  }catch(e){ stFail(e); }
+}
+async function stToggleStatus(id){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var s = stById(id);
+  if(!s) return;
+  if(id === "ok" && s.active !== false) return toast("「" + s.name + "」是默认正常状态，不能停用", "bad");
+  var next = s.active === false;
+  try{
+    await TB("fy_statuses").update({ active: next }).eq("id", id);
+    audit("status.edit", "状态「" + s.name + "」" + (next ? "启用" : "停用"), { active: s.active !== false }, { active: next });
+    await stRefreshView("「" + s.name + "」已" + (next ? "启用" : "停用"));
+  }catch(e){ stFail(e); }
+}
+async function stMoveStatus(id, dir){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var all = stSorted(stAll());
+  var i = -1;
+  for(var k = 0; k < all.length; k++) if(all[k].id === id) i = k;
+  var j = i + dir;
+  if(i < 0 || j < 0 || j >= all.length) return;
+  var tmp = all[i]; all[i] = all[j]; all[j] = tmp;
+  try{
+    for(var n = 0; n < all.length; n++){
+      var ns = (n + 1) * 10;
+      if((all[n].sort || 0) !== ns) await TB("fy_statuses").update({ sort: ns }).eq("id", all[n].id);
+    }
+    audit("status.move", "状态「" + stById(id).name + "」" + (dir < 0 ? "上移" : "下移"), null, { order: all.map(function(s){ return s.name; }) });
+    await stRefreshView("顺序已调整");
+  }catch(e){ stFail(e); }
+}
+
+/* ---- 提示词 ---- */
+async function stAddNote(){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var elx = $("nnText");
+  var text = elx ? String(elx.value || "").trim() : "";
+  if(!text) return toast("先填提示词", "bad");
+  if(text.length > 20) return toast("提示词最多 20 个字", "bad");
+  var sid = $("nnStatus") ? String($("nnStatus").value || "") : "";
+  if(sid && !stById(sid)) sid = "";
+  var dup = STCFG.notes.some(function(n){ return (n.status_id || "") === sid && n.text === text; });
+  if(dup) return toast("这个归属下已经有「" + text + "」了", "bad");
+  var maxSort = 0;
+  STCFG.notes.forEach(function(n){ if((n.status_id || "") === sid && (n.sort || 0) > maxSort) maxSort = n.sort || 0; });
+  var row = { id: stNewId("nt"), status_id: sid || null, text: text, sort: maxSort + 10, active: true };
+  try{
+    await TB("fy_status_notes").insert([row]);
+    audit("note.add", "提示词「" + text + "」" + (sid ? "→ " + stName(sid) : "→ 通用"), null, row);
+    await stRefreshView("已新增提示词「" + text + "」");
+  }catch(e){ stFail(e); }
+}
+function stNoteById(id){
+  for(var i = 0; i < STCFG.notes.length; i++) if(STCFG.notes[i].id === id) return STCFG.notes[i];
+  return null;
+}
+async function stRenameNote(id){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var n = stNoteById(id);
+  if(!n) return;
+  var v = window.prompt("提示词文字（最多 20 个字）\n\n只影响以后点选，已经写进历史备注的文字不变。", n.text);
+  if(v === null) return;
+  v = String(v).trim();
+  if(!v) return toast("文字不能为空", "bad");
+  if(v.length > 20) return toast("提示词最多 20 个字", "bad");
+  if(v === n.text) return;
+  var dup = STCFG.notes.some(function(x){ return x.id !== id && (x.status_id || "") === (n.status_id || "") && x.text === v; });
+  if(dup) return toast("这个归属下已经有「" + v + "」了", "bad");
+  try{
+    await TB("fy_status_notes").update({ text: v }).eq("id", id);
+    audit("note.edit", "提示词「" + n.text + "」改为「" + v + "」", { text: n.text }, { text: v });
+    await stRefreshView("已改为「" + v + "」");
+  }catch(e){ stFail(e); }
+}
+async function stSetNoteStatus(id, sid){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var n = stNoteById(id);
+  if(!n) return;
+  sid = String(sid || "");
+  if(sid && !stById(sid)) sid = "";
+  if((n.status_id || "") === sid) return;
+  var maxSort = 0;
+  STCFG.notes.forEach(function(x){ if((x.status_id || "") === sid && (x.sort || 0) > maxSort) maxSort = x.sort || 0; });
+  var nextSort = maxSort + 10;
+  try{
+    await TB("fy_status_notes").update({ status_id: sid || null, sort: nextSort }).eq("id", id);
+    audit("note.edit", "提示词「" + n.text + "」归属改为" + (sid ? "「" + stName(sid) + "」" : "通用"), { status_id: n.status_id || "" }, { status_id: sid });
+    await stRefreshView("「" + n.text + "」已归到" + (sid ? "「" + stName(sid) + "」" : "通用"));
+  }catch(e){ stFail(e); }
+}
+async function stMoveNote(id, dir){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var n = stNoteById(id);
+  if(!n) return;
+  var g = stNotesGroup(n.status_id || "");
+  var i = -1;
+  for(var k = 0; k < g.length; k++) if(g[k].id === id) i = k;
+  var j = i + dir;
+  if(i < 0 || j < 0 || j >= g.length) return;
+  var tmp = g[i]; g[i] = g[j]; g[j] = tmp;
+  try{
+    for(var m = 0; m < g.length; m++){
+      var ns = (m + 1) * 10;
+      if((g[m].sort || 0) !== ns) await TB("fy_status_notes").update({ sort: ns }).eq("id", g[m].id);
+    }
+    audit("note.move", "提示词「" + n.text + "」" + (dir < 0 ? "上移" : "下移"), null, { order: g.map(function(x){ return x.text; }) });
+    await stRefreshView("顺序已调整");
+  }catch(e){ stFail(e); }
+}
+function stNotesGroup(sid){
+  return STCFG.notes.filter(function(n){ return (n.status_id || "") === (sid || ""); }).sort(function(a, b){
+    var d = (a.sort || 0) - (b.sort || 0);
+    if(d) return d;
+    try{ return String(a.text || "").localeCompare(String(b.text || ""), "zh-Hans-CN"); }catch(e){ return 0; }
+  });
+}
+async function stDelNote(id){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var n = stNoteById(id);
+  if(!n) return;
+  var ok = window.confirm("删除提示词「" + n.text + "」？\n\n队长端以后点不到它了；已经写进历史备注的文字不受影响。");
+  if(!ok) return;
+  try{
+    await TB("fy_status_notes").delete().eq("id", id);
+    audit("note.del", "删除提示词「" + n.text + "」", n, null);
+    await stRefreshView("已删除「" + n.text + "」");
+  }catch(e){ stFail(e); }
+}
+
+/* ---- 报房间问题类型 ---- */
+function rkNameTaken(name, exceptId){
+  return (STCFG.rkinds || []).some(function(k){ return k.id !== exceptId && k.name === name; });
+}
+async function rkAddKind(){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var elx = $("rkName");
+  var name = elx ? String(elx.value || "").trim() : "";
+  if(!name) return toast("先填类型名称", "bad");
+  if(name.length > 10) return toast("类型名称最多 10 个字", "bad");
+  if(rkNameTaken(name)) return toast("已经有叫「" + name + "」的类型了", "bad");
+  var tone = $("rkTone") ? $("rkTone").value : "warn";
+  if(!ST_TONE_KEYS[tone]) tone = "warn";
+  var maxSort = 0;
+  (STCFG.rkinds || []).forEach(function(k){ if((k.sort || 0) > maxSort) maxSort = k.sort || 0; });
+  var row = { id: stNewId("rk"), name: name, tone: tone, sort: maxSort + 10, active: true };
+  try{
+    await TB("fy_room_kinds").insert([row]);
+    audit("rkind.add", "房间问题类型「" + name + "」", null, row);
+    await stRefreshView("已新增类型「" + name + "」，队长刷新页面就能点到");
+  }catch(e){ stFail(e); }
+}
+async function rkRenameKind(id){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var k = rkById(id);
+  if(!k) return;
+  var v = window.prompt("类型名称（最多 10 个字）\n\n改名后队长端和历史记录都显示新名字。", k.name);
+  if(v === null) return;
+  v = String(v).trim();
+  if(!v) return toast("名称不能为空", "bad");
+  if(v.length > 10) return toast("类型名称最多 10 个字", "bad");
+  if(v === k.name) return;
+  if(rkNameTaken(v, id)) return toast("已经有叫「" + v + "」的类型了", "bad");
+  try{
+    await TB("fy_room_kinds").update({ name: v }).eq("id", id);
+    audit("rkind.edit", "房间问题类型「" + k.name + "」改为「" + v + "」", { name: k.name }, { name: v });
+    await stRefreshView("已改名为「" + v + "」");
+  }catch(e){ stFail(e); }
+}
+async function rkSetTone(id, tone){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var k = rkById(id);
+  if(!k || !ST_TONE_KEYS[tone] || k.tone === tone) return;
+  try{
+    await TB("fy_room_kinds").update({ tone: tone }).eq("id", id);
+    audit("rkind.edit", "房间问题类型「" + k.name + "」配色", { tone: k.tone }, { tone: tone });
+    await stRefreshView("「" + k.name + "」颜色已改");
+  }catch(e){ stFail(e); }
+}
+async function rkToggleKind(id){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var k = rkById(id);
+  if(!k) return;
+  var next = k.active === false;
+  if(!next){
+    var left = rkActive().filter(function(x){ return x.id !== id; }).length;
+    if(!left) return toast("至少要留一个启用中的问题类型", "bad");
+  }
+  try{
+    await TB("fy_room_kinds").update({ active: next }).eq("id", id);
+    audit("rkind.edit", "房间问题类型「" + k.name + "」" + (next ? "启用" : "停用"), { active: k.active !== false }, { active: next });
+    await stRefreshView("「" + k.name + "」已" + (next ? "启用" : "停用"));
+  }catch(e){ stFail(e); }
+}
+async function rkMoveKind(id, dir){
+  if(!can("status.manage")) return toast("没有权限", "bad");
+  var all = rkSorted(rkAll());
+  var i = -1;
+  for(var k = 0; k < all.length; k++) if(all[k].id === id) i = k;
+  var j = i + dir;
+  if(i < 0 || j < 0 || j >= all.length) return;
+  var tmp = all[i]; all[i] = all[j]; all[j] = tmp;
+  try{
+    for(var n = 0; n < all.length; n++){
+      var ns = (n + 1) * 10;
+      if((all[n].sort || 0) !== ns) await TB("fy_room_kinds").update({ sort: ns }).eq("id", all[n].id);
+    }
+    var cur = rkById(id);
+    audit("rkind.move", "房间问题类型「" + (cur ? cur.name : id) + "」" + (dir < 0 ? "上移" : "下移"), null, { order: all.map(function(x){ return x.name; }) });
+    await stRefreshView("顺序已调整");
+  }catch(e){ stFail(e); }
+}

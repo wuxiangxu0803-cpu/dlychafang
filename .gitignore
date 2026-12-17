@@ -1,0 +1,10 @@
+# 本地数据库、种子与备份（含真实营员信息与账号哈希，绝不进版本库）
+data/
+seed/
+backup_cloud_20261216/
+deploy_bundle.tar.gz
+*.db
+*.db-wal
+*.db-shm
+*.tar.gz
+*.log

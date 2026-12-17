@@ -1,0 +1,17 @@
+[Unit]
+Description=Chafang room-check self-hosted API (SQLite)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/chafang/server
+ExecStart=/usr/bin/python3 /opt/chafang/server/server.py
+Environment=CHAFANG_DB=/opt/chafang/data/chafang.db
+Environment=CHAFANG_PORT=8787
+Environment=CHAFANG_HOST=127.0.0.1
+Restart=always
+RestartSec=2
+User=root
+
+[Install]
+WantedBy=multi-user.target
