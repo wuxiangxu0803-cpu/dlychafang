@@ -606,7 +606,7 @@ function auditBrief(r){
   if(act === "leave.plan") return "离开时间 " + (a.plan_time || "—") + " · " + (a.plan_modeName || a.plan_mode || "") +
     (a.plan_other ? "：" + a.plan_other : "");
   if(act === "leave.mark") return "记为已离营" + (a.by ? " · 登记人 " + a.by : "");
-  if(act === "wage.save") return "保存工资表 " + (a.people || 0) + " 人 × " + (a.days || 0) + " 天（" + (a.rows || 0) + " 格）";
+  if(act === "wage.save") return "保存工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人 × " + (a.days || 0) + " 天 / " + (a.rows || 0) + " 格）";
   if(act === "transfer.manage" || act === "transfer.create")
     return (b.room || "—") + " → " + (a.room || "—") + " · 老师 " + (b.teacher || "—") + " → " + (a.teacher || "—") +
       " · 队长 " + (a.leaders || "—") + (a.eff ? " · " + md(a.eff) + " 起" : "");

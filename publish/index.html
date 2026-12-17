@@ -775,6 +775,21 @@ tr.grp:hover td{background:#F1F5FD}
 .wgsumc{font-size:11.5px;color:var(--sub);font-variant-numeric:tabular-nums;background:#FAFBFD}
 .wgfw{margin-top:12px}
 
+/* ---------- 迭代 44：工资按月 + 联系方式可补 + 导出工资 ---------- */
+.lvmon{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 12px 8px}
+.lvmon b{font-size:15px;color:var(--ink);min-width:108px;text-align:center}
+.lvmon button{height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:12.5px;cursor:pointer}
+.lvmon button:active{background:#F3F6FB}
+.wgbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.wgmon{height:32px;border:1px solid var(--line);border-radius:8px;padding:0 8px;font-size:13px;color:var(--ink);background:#fff;outline:none;font-family:inherit}
+.wgmon:focus{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
+.wgmtitle{font-size:14px;color:var(--ink)}
+.wgbar .hint{margin:0;color:var(--sub);font-size:12px}
+.wgtbl .wgph{min-width:104px}
+.wgphin{width:100px;height:28px;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-size:12px;background:#fff;color:var(--ink);outline:none;font-variant-numeric:tabular-nums}
+.wgphin:focus{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
+.wgphin::placeholder{color:var(--faint)}
+
 </style>
 </head>
 <body>
@@ -934,7 +949,7 @@ var PERMS = [
   ["room.assign",    "房间与分房", "查看房态、调整孩子房间"],
   ["transfer.manage","登记换房",   "记录换房并同步名单"],
   ["account.manage", "账号与权限", "建账号、分配功能点"],
-  ["export.data",    "导出表格",   "导出五个维度的台账"],
+  ["export.data",    "导出表格",   "导出查房台账（五个维度，不含工资）"],
   ["board.view",     "全营进度",   "只读查看查房进度"],
   ["record.clear",   "清空重来",   "删除某一天的查房记录 / 删掉误报的房间问题"],
   ["record.edit",    "修改记录",   "修改异常记录和房间问题（状态 / 备注 / 房号 / 类型）"],
@@ -942,7 +957,8 @@ var PERMS = [
   ["record.undo",    "撤销登记",   "队长可撤销本人当天登记的记录"],
   ["live.manage",    "开关控制",   "控制查房 / 报到等开关的开启与完毕"],
   ["status.manage",  "状态与提示词","管理查房状态和备注快捷提示词"],
-  ["wage.manage",    "工资查询",   "后台填写与查看工资大表（生活老师 + 队长）"],
+  ["wage.manage",    "工资查询",   "后台填写与查看工资大表（按月；生活老师 / 队长 / 其他人员）"],
+  ["wage.export",    "导出工资",   "在「导出表格」里导出工资表（按月，含金额）"],
   ["audit.view",     "操作日志",   "看谁改了什么"],
   ["check.own",      "本队查房",   "使用队长端记录"],
   ["arrive.view",    "报到总览",   "看全营报到进度与明细"],
@@ -1335,7 +1351,7 @@ function TB(name){
   var q = c.database.from(name);
   /* 往期的存档页：写操作在数据层就拦死，避免哪个角落漏了按钮检查 */
   if(!PERIOD.ro) return q;
-  if(name === "fy_periods" || name === "fy_audit") return q;
+  if(name === "fy_periods" || name === "fy_audit" || name === "fy_wages" || name === "fy_staff") return q;
   ["insert", "update", "upsert", "delete"].forEach(function(m){
     if(typeof q[m] === "function"){
       q[m] = function(){ throw new Error("这是往期的存档（只读）：只能看不能改。要改数据请先切回进行中的那一期。"); };
@@ -2332,7 +2348,7 @@ var NAV = [
     { k: "statuses", t: "状态与提示词", perm: "status.manage" },
     { k: "switches", t: "开关控制",    perm: "live.manage" },
     { k: "wages",    t: "工资查询",    perm: "wage.manage" },
-    { k: "export",   t: "导出表格",    perm: "export.data" }
+    { k: "export",   t: "导出表格",    perm: ["export.data", "wage.export"] }
   ] },
   { g: "mentor", t: "导师类", items: [
     { k: "mentor_rooms",  t: "导师房间查询" },
@@ -2351,13 +2367,20 @@ var NAV = [
 ];
 var curTab = "overview";
 
+/* 菜单权限：perm 可以是单个权限点，也可以是数组（任意一个命中即可） */
+function navOk(t){
+  if(!t.perm) return true;
+  if(Array.isArray(t.perm)) return t.perm.some(function(k){ return can(k); });
+  return can(t.perm);
+}
+
 /* 展平成当前账号能看到的页面列表（给权限判断 / 页内查找用） */
 function visibleTabs(){
   var out = [];
   NAV.forEach(function(n){
     if(n.items){
-      n.items.forEach(function(t){ if(!t.perm || can(t.perm)) out.push(t); });
-    }else if(!n.perm || can(n.perm)){
+      n.items.forEach(function(t){ if(navOk(t)) out.push(t); });
+    }else if(navOk(n)){
       out.push(n);
     }
   });
@@ -2388,7 +2411,7 @@ function renderNav(){
   var h = "";
   NAV.forEach(function(n){
     if(n.items){
-      var items = n.items.filter(function(t){ return !t.perm || can(t.perm); });
+      var items = n.items.filter(function(t){ return navOk(t); });
       /* 有子项但都没权限就整组隐藏；本身是空的组（队长类）保留占位 */
       if(!items.length && n.items.length) return;
       var open = navIsOpen(n.g);
@@ -2399,7 +2422,7 @@ function renderNav(){
         '<div class="navsub">' +
           (items.length ? items.map(navLeafHtml).join("") : '<div class="navnone">暂无二级分类</div>') +
         '</div></div>';
-    }else if(!n.perm || can(n.perm)){
+    }else if(navOk(n)){
       h += navLeafHtml(n);
     }
   });
@@ -4844,7 +4867,7 @@ function auditBrief(r){
   if(act === "leave.plan") return "离开时间 " + (a.plan_time || "—") + " · " + (a.plan_modeName || a.plan_mode || "") +
     (a.plan_other ? "：" + a.plan_other : "");
   if(act === "leave.mark") return "记为已离营" + (a.by ? " · 登记人 " + a.by : "");
-  if(act === "wage.save") return "保存工资表 " + (a.people || 0) + " 人 × " + (a.days || 0) + " 天（" + (a.rows || 0) + " 格）";
+  if(act === "wage.save") return "保存工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人 × " + (a.days || 0) + " 天 / " + (a.rows || 0) + " 格）";
   if(act === "transfer.manage" || act === "transfer.create")
     return (b.room || "—") + " → " + (a.room || "—") + " · 老师 " + (b.teacher || "—") + " → " + (a.teacher || "—") +
       " · 队长 " + (a.leaders || "—") + (a.eff ? " · " + md(a.eff) + " 起" : "");
@@ -8562,23 +8585,35 @@ async function trSubmit(){
    数据每次导出时实时从云端取，不写缓存
    ============================================================ */
 
-var EXP = { picked: {}, saved: [], last: null };
+var EXP = { picked: {}, saved: [], last: null, wageMonth: "" };
 
+/* 每张导出表都挂一个权限点：1–5 要 export.data；6 工资单独要 wage.export（给谁谁才能看、才能导） */
 var EXP_TABLES = [
-  { k: 1, sheet: "营员每天状态", name: "1-营员每天状态", sub: "一行一个孩子，六晚并排，格子里是状态和备注" },
-  { k: 2, sheet: "房间问题",     name: "2-房间问题",     sub: "只记房间本身：设施 / 卫生 / 安全，不挂孩子" },
-  { k: 3, sheet: "每晚明细",     name: "3-每晚明细",     sub: "一行一条记录，方便筛选和排序" },
-  { k: 4, sheet: "异常汇总",     name: "4-异常汇总",     sub: "只列有异常的孩子，正常的不要" },
-  { k: 5, sheet: "换房记录",     name: "5-换房记录",     sub: "带原房间老师/队长、新房间老师/队长" }
+  { k: 1, sheet: "营员每天状态", name: "1-营员每天状态", sub: "一行一个孩子，六晚并排，格子里是状态和备注", perm: "export.data" },
+  { k: 2, sheet: "房间问题",     name: "2-房间问题",     sub: "只记房间本身：设施 / 卫生 / 安全，不挂孩子", perm: "export.data" },
+  { k: 3, sheet: "每晚明细",     name: "3-每晚明细",     sub: "一行一条记录，方便筛选和排序", perm: "export.data" },
+  { k: 4, sheet: "异常汇总",     name: "4-异常汇总",     sub: "只列有异常的孩子，正常的不要", perm: "export.data" },
+  { k: 5, sheet: "换房记录",     name: "5-换房记录",     sub: "带原房间老师/队长、新房间老师/队长", perm: "export.data" },
+  { k: 6, sheet: "工资",         name: "6-工资",         sub: "按月导出：每人每天白天 / 夜间工资 + 本月合计（需「导出工资」权限）", perm: "wage.export" }
 ];
+function expTables(){
+  return EXP_TABLES.filter(function(t){ return !t.perm || can(t.perm); });
+}
+function expWageMonth(){
+  var el = $("exWageMonth");
+  var v = el ? String(el.value || "") : "";
+  if(lvMonthOk(v)){ EXP.wageMonth = v; return v; }
+  if(lvMonthOk(EXP.wageMonth)) return EXP.wageMonth;
+  return (typeof lvMonthOk === "function" && lvMonthOk(LV.wm)) ? LV.wm : (typeof lvThisMonth === "function" ? lvThisMonth() : "");
+}
 
 var IS_TXT = { fix: "设施", clean: "卫生", safe: "安全" };
 var WK = ["日", "一", "二", "三", "四", "五", "六"];
 
 function expInit(){
-  EXP_TABLES.forEach(function(t){ if(EXP.picked[t.k] === undefined) EXP.picked[t.k] = true; });
+  expTables().forEach(function(t){ if(EXP.picked[t.k] === undefined) EXP.picked[t.k] = true; });
 }
-function expPicked(){ return EXP_TABLES.filter(function(t){ return EXP.picked[t.k]; }); }
+function expPicked(){ return expTables().filter(function(t){ return EXP.picked[t.k]; }); }
 
 /* ---------- 每张表的行数据 ---------- */
 function expRows(k, D){
@@ -8653,6 +8688,34 @@ function expRows(k, D){
     return { rows: [head4].concat(rows4), widths: [12, 5, 11, 7, 12, 10, 8, 6, 34, 9, 13] };
   }
 
+  if(k === 6){
+    if(!can("wage.export")) throw new Error("没有导出工资权限");
+    var ym = D.wageMonth || expWageMonth();
+    var wDays = lvMonthDays(ym);
+    var staff = D.staff || [];
+    var wmap = D.wageMap || lvWageMap(ym, D.wages || []);
+    var head6 = ["姓名", "身份", "联系方式"];
+    wDays.forEach(function(d){
+      var dt = new Date(d + "T00:00:00");
+      var tag = (dt.getMonth() + 1) + "/" + dt.getDate() + " 周" + "日一二三四五六".charAt(dt.getDay());
+      head6.push(tag + " 白天", tag + " 夜间");
+    });
+    head6.push("白天合计", "夜间合计", "本月总计");
+    var rows6 = staff.map(function(s){
+      var row = [s.name, s.roleName || lvRoleName(s.role), s.phone || ""];
+      var sd = 0, sn = 0;
+      wDays.forEach(function(d){
+        var r = wmap[s.key + "|" + d] || {};
+        var a = lvNum(r.day_amt), b = lvNum(r.night_amt);
+        sd += (a || 0); sn += (b || 0);
+        row.push(a == null ? "" : a, b == null ? "" : b);
+      });
+      row.push(sd, sn, sd + sn);
+      return row;
+    });
+    return { rows: [head6].concat(rows6), widths: [10, 9, 14].concat(wDays.map(function(){ return 9; }).concat([9, 9, 9])) };
+  }
+
   /* 换房 */
   var head5 = ["生效日", "营员编号", "姓名", "原房间", "原房间生活老师", "原房间队长",
     "新房间", "新房间生活老师", "新房间队长", "原因", "操作人", "登记时间"];
@@ -8667,15 +8730,29 @@ function expRows(k, D){
 }
 
 /* ---------- 取数 ---------- */
-async function expLoad(){
-  var ch = await sel("fy_checks", "period_id", PERIOD.id);
-  var is = await sel("fy_room_issues", "period_id", PERIOD.id);
+async function expLoad(needWage){
+  var ch = [], is = [];
+  if(can("export.data")){
+    ch = await sel("fy_checks", "period_id", PERIOD.id);
+    is = await sel("fy_room_issues", "period_id", PERIOD.id);
+  }
   await loadData();
-  return {
+  var D = {
     checks: ch.filter(function(c){ return !c.deleted; }),
     issues: is.filter(function(x){ return !x.deleted; }),
     days: dayList(PERIOD.start, PERIOD.end)
   };
+  if(needWage){
+    var wg = await sel("fy_wages");
+    var st = [];
+    try{ st = await sel("fy_staff"); }catch(e){ st = []; }
+    LV.staff = st || []; LV.staffReady = true;
+    D.wages = wg || [];
+    D.wageMonth = expWageMonth();
+    D.staff = lvStaffList();
+    D.wageMap = lvWageMap(D.wageMonth, D.wages);
+  }
+  return D;
 }
 
 /* ---------- 拼工作簿 ---------- */
@@ -8776,6 +8853,7 @@ async function expRun(merge){
   var dest = await expPickDest(merge);
   if(!dest) return;                     // 用户点了取消，什么也不做
 
+  var needWage = tables.some(function(t){ return t.k === 6; });
   var b1 = $("exMerge"), b2 = $("exSingle");
   var t1 = b1 ? b1.textContent : "", t2 = b2 ? b2.textContent : "";
   if(b1){ b1.disabled = true; b1.textContent = "正在取数…"; }
@@ -8783,9 +8861,11 @@ async function expRun(merge){
   var where = "";
   if($("exInfo")) $("exInfo").innerHTML = '<p class="hint">正在从云端取数，稍等…</p>';
   try{
-    var D = await expLoad();
-    var info = "查房记录 " + D.checks.length + " 条 · 房间问题 " + D.issues.length +
-      " 条 · 换房 " + DB.transfers.length + " 条 · 营员 " + DB.members.length + " 人";
+    var D = await expLoad(needWage);
+    var infoParts = [];
+    if(can("export.data")) infoParts.push("查房记录 " + D.checks.length + " 条", "房间问题 " + D.issues.length + " 条", "换房 " + DB.transfers.length + " 条", "营员 " + DB.members.length + " 人");
+    if(needWage) infoParts.push("工资 " + D.wageMonth + " · " + D.staff.length + " 人");
+    var info = infoParts.join(" · ");
 
     if(merge){
       var wb = expBook(tables, D);
@@ -8808,7 +8888,7 @@ async function expRun(merge){
       for(var i = 0; i < tables.length; i++){
         var one = expBook([tables[i]], D);
         var b2i = XLSX.write(one, { bookType: "xlsx", type: "array" });
-        var nm = expFileName(tables[i].name);
+        var nm = expFileName(tables[i].k === 6 && D.wageMonth ? tables[i].name + "-" + D.wageMonth : tables[i].name);
         expRecord(b2i, nm);
         if(dest.kind === "dir"){
           await expWriteDir(dest.handle, nm, b2i);
@@ -8851,20 +8931,28 @@ async function expRun(merge){
 
 /* ---------- 页面 ---------- */
 function viewExport(){
-  if(!can("export.data")) return '<div class="empty"><b>没有导出权限</b>找管理员开「导出表格」这一项</div>';
+  if(!can("export.data") && !can("wage.export")) return '<div class="empty"><b>没有导出权限</b>找管理员开「导出表格」或「导出工资」这一项</div>';
   expInit();
+  var tables = expTables();
   var days = dayList(PERIOD.start, PERIOD.end);
   var n = expPicked().length;
-  var rows = EXP_TABLES.map(function(t){
+  var marks = ["①","②","③","④","⑤","⑥"];
+  var rows = tables.map(function(t){
     return '<label class="exrow"><input type="checkbox" id="exC' + t.k + '" data-ex="' + t.k + '"' +
-      (EXP.picked[t.k] ? " checked" : "") + '><span><b>' + esc(["①","②","③","④","⑤"][t.k-1]) + " " + esc(t.sheet) +
+      (EXP.picked[t.k] ? " checked" : "") + '><span><b>' + esc(marks[t.k-1] || (t.k + ".")) + " " + esc(t.sheet) +
       "</b><em>" + esc(t.sub) + "</em></span></label>";
   }).join("");
+  var wm = (typeof expWageMonth === "function" && lvMonthOk(LV.wm)) ? LV.wm : (typeof lvThisMonth === "function" ? lvThisMonth() : "");
+  var wageOpt = can("wage.export")
+    ? '<div class="wgbar" style="margin-top:10px"><label for="exWageMonth"><b>工资月份</b></label>' +
+      '<input type="month" id="exWageMonth" class="wgmon" value="' + esc(EXP.wageMonth || wm) + '">' +
+      '<span class="hint">工资按整月导出（选中月份 1 号到月底，每天白天 / 夜间 + 本月合计）；改月份后再点导出</span></div>'
+    : "";
   return '<div class="hd"><div><h2>导出表格</h2><p>' + esc(PERIOD.label) + " · " + days.length +
       " 晚 · 营员 " + DB.members.length + " 人 · 房间 " + DB.rooms.length + " 间</p></div></div>" +
     '<div class="card"><h3>第一步 · 选要哪几张</h3>' +
-      '<p class="sub">勾上的才会导出。可以五张全要，也可以只要一两张。</p>' +
-      '<div class="exlist" id="exList">' + rows + "</div>" +
+      '<p class="sub">勾上的才会导出。可以多张全要，也可以只要一两张。</p>' +
+      '<div class="exlist" id="exList">' + rows + "</div>" + wageOpt +
       '<div class="bar" style="margin-top:10px"><button class="btn sm" id="exAll">全选</button>' +
         '<button class="btn sm" id="exNone">全不选</button>' +
         '<span class="excnt" id="exCnt">已选 ' + n + " 张</span></div>" +
@@ -8887,20 +8975,22 @@ function viewExport(){
 
 function wireExport(){
   expInit();
-  EXP_TABLES.forEach(function(t){
+  expTables().forEach(function(t){
     var cb = $("exC" + t.k);
     if(cb) cb.onchange = function(){ EXP.picked[t.k] = !!cb.checked; expCount(); };
   });
+  var wm = $("exWageMonth");
+  if(wm) wm.onchange = function(){ if(lvMonthOk(wm.value)){ EXP.wageMonth = wm.value; LV.wm = wm.value; } else { wm.value = expWageMonth(); } };
   var all = $("exAll"), none = $("exNone"), m = $("exMerge"), s = $("exSingle");
   if(all) all.onclick = function(){
-    EXP_TABLES.forEach(function(t){
+    expTables().forEach(function(t){
       EXP.picked[t.k] = true;
       var c = $("exC" + t.k); if(c) c.checked = true;
     });
     expCount();
   };
   if(none) none.onclick = function(){
-    EXP_TABLES.forEach(function(t){
+    expTables().forEach(function(t){
       EXP.picked[t.k] = false;
       var c = $("exC" + t.k); if(c) c.checked = false;
     });
@@ -8924,9 +9014,11 @@ function expCount(){
    - 生活老师端：返程方式（填离开时间 + 方式）、离营登记（点已离营，不可撤回）
    - 队长端：工资查询（只看到自己的明细与合计）
    - 后台：管理类 · 工资查询（大表录入，可改）；导师类 · 离营登记 / 返程方式（汇总）
+   工资按「月」为单位（month=YYYY-MM）：明细是整月日历，后台大表整月填写，导出也按月
    数据表：
      fy_departures：每个孩子一条（member_id），返程计划 plan_* + 实际离营 left_*
-     fy_wages：每个员工每天一条（staff_key + day），白天 / 夜间金额
+     fy_wages：每个员工每天一条（month + staff_key + day），白天 / 夜间金额；id = wg-<月>-<姓名>-<日期>
+     fy_staff：人员联系方式补充（姓名 → 电话 / 身份），系统抓不到电话的人（如走读生老师、后勤）在后台大表里手填后存这里
    ============================================================ */
 
 var LV_MODES = [
@@ -8940,7 +9032,8 @@ var LV_MODES = [
 var LV = {
   deps: {}, depReady: false, depLoad: null, depAt: 0,
   wages: [], wageReady: false, wageLoad: null, wageAt: 0,
-  sub: "detail"
+  staff: [], staffReady: false, staffLoad: null,
+  sub: "detail", wm: ""
 };
 
 /* ---------- 小工具 ---------- */
@@ -8999,11 +9092,21 @@ function lvLoadDeps(force){
 function lvLoadWages(force){
   if(!force && LV.wageReady) return Promise.resolve(LV.wages);
   if(LV.wageLoad) return LV.wageLoad;
-  LV.wageLoad = sel("fy_wages", "period_id", PERIOD.id).then(function(rows){
+  /* 工资按月存，不按期过滤：一次取回全部（每人每天一行，几个月也就几百行），按 month 在前端分组 */
+  LV.wageLoad = sel("fy_wages").then(function(rows){
     LV.wages = rows || []; LV.wageReady = true; LV.wageAt = Date.now(); LV.wageLoad = null;
     return LV.wages;
   }).catch(function(e){ LV.wageLoad = null; throw e; });
   return LV.wageLoad;
+}
+function lvLoadStaff(force){
+  if(!force && LV.staffReady) return Promise.resolve(LV.staff);
+  if(LV.staffLoad) return LV.staffLoad;
+  LV.staffLoad = sel("fy_staff").then(function(rows){
+    LV.staff = rows || []; LV.staffReady = true; LV.staffLoad = null;
+    return LV.staff;
+  }).catch(function(e){ LV.staffLoad = null; LV.staff = []; LV.staffReady = true; return LV.staff; });
+  return LV.staffLoad;
 }
 
 /* ============================================================
@@ -9196,42 +9299,94 @@ async function lvAskLeft(mid, btn){
 }
 
 /* ============================================================
-   工资查询（公共：人员、日历明细、按月合计）
+   工资查询（公共：按月；人员 / 日历明细 / 按月合计）
    ============================================================ */
+function lvThisMonth(){
+  var d = new Date();
+  return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
+}
+function lvMonthOk(ym){ return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym || "")); }
+function lvCurMonth(){
+  if(!lvMonthOk(LV.wm)) LV.wm = lvThisMonth();
+  return LV.wm;
+}
+function lvMonthShift(ym, n){
+  var p = String(ym || lvThisMonth()).split("-");
+  var d = new Date(Number(p[0]), Number(p[1]) - 1 + n, 1);
+  return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
+}
+function lvMonthLabel(ym){
+  var p = String(ym || "").split("-");
+  return p[0] + " 年 " + Number(p[1]) + " 月";
+}
+function lvMonthDays(ym){
+  if(!lvMonthOk(ym)) return [];
+  var p = String(ym).split("-"), y = Number(p[0]), m = Number(p[1]);
+  var last = new Date(y, m, 0).getDate(), out = [];
+  for(var d = 1; d <= last; d++) out.push(ym + "-" + ("0" + d).slice(-2));
+  return out;
+}
+function lvRowMonth(r){ return String((r && (r.month || String(r.day || "").slice(0, 7))) || "").slice(0, 7); }
+function lvBadStaff(n){
+  n = String(n || "").trim();
+  return !n || n === "未分配" || n === "未挂队长" || n === "无" || n === "暂无" || n === "—" || n === "-" || n === "／" || n === "/";
+}
+function lvRoleName(r){
+  if(r === "teacher") return "生活老师";
+  if(r === "leader") return "队长";
+  return r || "其他";
+}
+/* 人员名单 = 生活老师（teacher_name 去重）+ 队长（leader_name 去重）+ fy_staff 里补充的人（如后勤）；
+   联系方式：fy_staff 有手动填过的优先；否则生活老师取 fy_rooms.teacher_phone；取不到留空，后台大表可手填 */
 function lvStaffList(){
-  var out = [], seen = {};
-  DB.members.forEach(function(m){
-    var t = String(m.teacher_name || "").trim();
-    if(t && t !== "未分配" && !seen[t]){ seen[t] = 1; out.push({ key: t, name: t, role: "teacher", roleName: "生活老师", phone: "" }); }
-  });
-  out.forEach(function(s){
-    for(var i = 0; i < DB.rooms.length; i++){
-      if(String(DB.rooms[i].teacher_name || "").trim() === s.name && DB.rooms[i].teacher_phone){ s.phone = String(DB.rooms[i].teacher_phone); break; }
+  var out = [], seen = {}, ov = {};
+  (LV.staff || []).forEach(function(r){ if(r && r.name) ov[String(r.name).trim()] = r; });
+  function add(name, role, roleName){
+    name = String(name || "").trim();
+    if(lvBadStaff(name) || seen[name]) return;
+    seen[name] = 1;
+    var o = ov[name];
+    var manual = !!(o && o.phone != null && String(o.phone) !== "");
+    out.push({ key: name, name: name, role: role, roleName: roleName,
+      phone: manual ? String(o.phone) : "", manual: manual });
+  }
+  DB.members.forEach(function(m){ add(m.teacher_name, "teacher", "生活老师"); });
+  DB.members.forEach(function(m){ add(m.leader_name, "leader", "队长"); });
+  (LV.staff || []).forEach(function(r){
+    var n = r && r.name ? String(r.name).trim() : "";
+    if(!lvBadStaff(n) && !seen[n]){
+      seen[n] = 1;
+      out.push({ key: n, name: n, role: r.role || "other", roleName: lvRoleName(r.role),
+        phone: r.phone == null ? "" : String(r.phone), manual: true });
     }
   });
-  DB.members.forEach(function(m){
-    var l = String(m.leader_name || "").trim();
-    if(l && l !== "未挂队长" && !seen[l]){ seen[l] = 1; out.push({ key: l, name: l, role: "leader", roleName: "队长", phone: "" }); }
+  out.forEach(function(s){
+    if(s.manual || s.role !== "teacher") return;
+    for(var i = 0; i < DB.rooms.length; i++){
+      var rm = DB.rooms[i];
+      if(String(rm.teacher_name || "").trim() === s.name && rm.teacher_phone){ s.phone = String(rm.teacher_phone); break; }
+    }
   });
   return out;
 }
-function lvWageDays(){ return dayList(PERIOD.start, PERIOD.end); }
-function lvWageMap(list){
+function lvWageMap(ym, list){
   var map = {};
   (list || LV.wages || []).forEach(function(r){
     if(!r || !r.staff_key || !r.day) return;
+    if(ym && lvRowMonth(r) !== ym) return;
     map[String(r.staff_key) + "|" + String(r.day).slice(0, 10)] = r;
   });
   return map;
 }
+/* 某人的全部月份汇总（以月为单位：每月白天合计 / 夜间合计 / 月总计 + 总计） */
 function lvWageSummary(name){
-  var map = lvWageMap(), days = lvWageDays(), months = {}, order = [];
-  days.forEach(function(d){
-    var r = map[name + "|" + d];
-    if(!r) return;
+  var months = {}, order = [];
+  (LV.wages || []).forEach(function(r){
+    if(!r || String(r.staff_key || "") !== name || !r.day) return;
     var a = lvNum(r.day_amt), b = lvNum(r.night_amt);
     if(a == null && b == null) return;
-    var mk = d.slice(0, 7);
+    var mk = lvRowMonth(r);
+    if(!lvMonthOk(mk)) return;
     if(!months[mk]){ months[mk] = { ym: mk, day: 0, night: 0 }; order.push(mk); }
     months[mk].day += (a || 0);
     months[mk].night += (b || 0);
@@ -9245,47 +9400,42 @@ function lvWageSummary(name){
   out.forEach(function(x){ tot.day += x.day; tot.night += x.night; tot.total += x.total; });
   return { months: out, total: tot };
 }
-function lvCalHtml(name){
-  var map = lvWageMap(), days = lvWageDays();
-  var months = [], mmap = {};
-  days.forEach(function(d){
-    var mk = d.slice(0, 7);
-    if(!mmap[mk]){ mmap[mk] = []; months.push(mk); }
-    mmap[mk].push(d);
+/* 某月整月日历（周一到周日；每天白天 / 夜间两格） */
+function lvCalHtml(name, ym){
+  ym = ym || lvCurMonth();
+  var map = lvWageMap(ym);
+  var days = lvMonthDays(ym);
+  var y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7)) - 1;
+  var first = new Date(y, mo, 1);
+  var firstDow = (first.getDay() + 6) % 7;
+  var cells = [];
+  for(var i = 0; i < firstDow; i++) cells.push(null);
+  days.forEach(function(d){ cells.push(d); });
+  while(cells.length % 7) cells.push(null);
+  var grid = '<div class="wcal">';
+  ["一", "二", "三", "四", "五", "六", "日"].forEach(function(w){ grid += '<div class="wcalh">周' + w + "</div>"; });
+  cells.forEach(function(d){
+    if(!d){ grid += '<div class="wcalc off"></div>'; return; }
+    var r = map[name + "|" + d];
+    var a = r ? lvNum(r.day_amt) : null, b = r ? lvNum(r.night_amt) : null;
+    var has = a != null || b != null;
+    grid += '<div class="wcalc' + (has ? " has" : "") + '"><b>' + (mo + 1) + "/" + Number(d.slice(8, 10)) + "</b>" +
+      '<span class="wcd">白 ' + (a == null ? "—" : esc(lvAmt(a))) + "</span>" +
+      '<span class="wcn">夜 ' + (b == null ? "—" : esc(lvAmt(b))) + "</span></div>";
   });
-  var html = "";
-  months.forEach(function(mk){
-    var first = new Date(mk + "-01T00:00:00");
-    var y = first.getFullYear(), mo = first.getMonth();
-    var firstDow = (first.getDay() + 6) % 7;
-    var cells = [];
-    for(var i = 0; i < firstDow; i++) cells.push(null);
-    mmap[mk].forEach(function(d){
-      var idx = firstDow + Number(d.slice(8, 10)) - 1;
-      while(cells.length <= idx) cells.push(null);
-      cells[idx] = d;
-    });
-    while(cells.length % 7) cells.push(null);
-    var grid = '<div class="wcal">';
-    ["一", "二", "三", "四", "五", "六", "日"].forEach(function(w){ grid += '<div class="wcalh">周' + w + "</div>"; });
-    cells.forEach(function(d){
-      if(!d){ grid += '<div class="wcalc off"></div>'; return; }
-      var r = map[name + "|" + d];
-      var a = r ? lvNum(r.day_amt) : null, b = r ? lvNum(r.night_amt) : null;
-      var has = a != null || b != null;
-      grid += '<div class="wcalc' + (has ? " has" : "") + '"><b>' + (mo + 1) + "/" + Number(d.slice(8, 10)) + "</b>" +
-        '<span class="wcd">白 ' + (a == null ? "—" : esc(lvAmt(a))) + "</span>" +
-        '<span class="wcn">夜 ' + (b == null ? "—" : esc(lvAmt(b))) + "</span></div>";
-    });
-    grid += "</div>";
-    html += '<div class="wmonth"><h4>' + y + " 年 " + (mo + 1) + " 月</h4>" + grid + "</div>";
-  });
-  return html;
+  grid += "</div>";
+  return '<div class="wmonth"><h4>' + y + " 年 " + (mo + 1) + " 月</h4>" + grid + "</div>";
 }
 function lvWageViewHtml(name){
+  var ym = lvCurMonth();
   var sum = lvWageSummary(name);
   var any = sum.months.length > 0;
-  var html = '<div class="lvseg" id="lvWageSeg">' +
+  var mhas = sum.months.some(function(x){ return x.ym === ym; });
+  var html = '<div class="lvmon">' +
+    '<button type="button" data-lvmon="-1">‹ 上月</button>' +
+    '<b>' + esc(lvMonthLabel(ym)) + '</b>' +
+    '<button type="button" data-lvmon="1">下月 ›</button></div>' +
+    '<div class="lvseg" id="lvWageSeg">' +
     '<button type="button" data-lvsub="detail"' + (LV.sub === "detail" ? ' class="on"' : "") + ">明细</button>" +
     '<button type="button" data-lvsub="total"' + (LV.sub === "total" ? ' class="on"' : "") + ">合计</button></div>";
   if(LV.sub === "total"){
@@ -9293,35 +9443,47 @@ function lvWageViewHtml(name){
     if(!any){
       html += '<p class="sub" style="margin:8px 0 0">还没有工资记录（' + esc(name) + "）</p>";
     }else{
-      html += '<div class="tblwrap" style="border:0"><table><thead><tr><th>月份</th><th>白天合计</th><th>夜间合计</th><th>总计</th></tr></thead><tbody>';
+      html += '<div class="tblwrap" style="border:0"><table><thead><tr><th>月份</th><th>白天合计</th><th>夜间合计</th><th>月总计</th></tr></thead><tbody>';
       sum.months.forEach(function(x){
-        html += "<tr><td>" + Number(x.ym.slice(5, 7)) + " 月</td><td>¥" + lvAmt(x.day) + "</td><td>¥" + lvAmt(x.night) +
-          "</td><td><b>¥" + lvAmt(x.total) + "</b></td></tr>";
+        html += "<tr><td>" + Number(x.ym.slice(0, 4)) + " 年 " + Number(x.ym.slice(5, 7)) + " 月</td><td>¥" + lvAmt(x.day) +
+          "</td><td>¥" + lvAmt(x.night) + "</td><td><b>¥" + lvAmt(x.total) + "</b></td></tr>";
       });
       html += "</tbody><tfoot><tr><td><b>总计</b></td><td><b>¥" + lvAmt(sum.total.day) + "</b></td><td><b>¥" + lvAmt(sum.total.night) +
         "</b></td><td><b>¥" + lvAmt(sum.total.total) + "</b></td></tr></tfoot></table></div>";
     }
     html += "</div>";
   }else{
-    html += '<div class="lvcard"><div class="lvtop"><b>每天明细</b><span class="lvsub">' + esc(lvDate(PERIOD.start)) + " 至 " + esc(lvDate(PERIOD.end)) + " · 白天 / 夜间</span></div>" +
-      (any ? lvCalHtml(name) : '<p class="sub" style="margin:8px 0 0">还没有工资记录（' + esc(name) + "）</p>") + "</div>";
+    html += '<div class="lvcard"><div class="lvtop"><b>每天明细</b><span class="lvsub">' + esc(lvMonthLabel(ym)) + " · 白天 / 夜间</span></div>" +
+      (mhas ? "" : '<p class="sub" style="margin:8px 0 0">' + esc(lvMonthLabel(ym)) + " 还没有工资记录（" + esc(name) + "）</p>") +
+      lvCalHtml(name, ym) + "</div>";
   }
-  html += '<p class="hint" style="text-align:center;margin:12px 12px 0">只显示你自己的工资；明细由管理员在后台填写。</p>';
+  html += '<p class="hint" style="text-align:center;margin:12px 12px 0">只显示你自己的工资；工资以月为单位，明细由管理员在后台填写。</p>';
   return html;
 }
-function lvWageSegBind(container, rerender){
+function lvWageBind(container, rerender){
   var seg = container.querySelector("#lvWageSeg");
-  if(!seg) return;
-  seg.onclick = function(e){
-    var t = e.target;
-    while(t && t !== seg && !(t.getAttribute && t.getAttribute("data-lvsub"))) t = t.parentNode;
-    if(!t || t === seg) return;
-    var k = t.getAttribute("data-lvsub");
-    if(k === LV.sub) return;
-    LV.sub = k;
-    rerender();
-  };
+  if(seg){
+    seg.onclick = function(e){
+      var t = e.target;
+      while(t && t !== seg && !(t.getAttribute && t.getAttribute("data-lvsub"))) t = t.parentNode;
+      if(!t || t === seg) return;
+      var k = t.getAttribute("data-lvsub");
+      if(k === LV.sub) return;
+      LV.sub = k;
+      rerender();
+    };
+  }
+  var ms = container.querySelectorAll("[data-lvmon]");
+  for(var i = 0; i < ms.length; i++){
+    ms[i].onclick = function(){
+      var dir = Number(this.getAttribute("data-lvmon")) || 0;
+      if(!dir) return;
+      LV.wm = lvMonthShift(lvCurMonth(), dir);
+      rerender();
+    };
+  }
 }
+var lvWageSegBind = lvWageBind;
 function renderTeacherWage(){
   var box = $("tBody");
   if(!box) return;
@@ -9333,9 +9495,9 @@ function renderTeacherWage(){
     return;
   }
   if($("tSync")) $("tSync").textContent = "工资查询 · 只显示你自己的";
-  if($("tNote")) $("tNote").textContent = "明细 / 合计 · 数字由管理员在后台填写";
+  if($("tNote")) $("tNote").textContent = "按月查看 · 明细 / 合计 · 数字由管理员在后台填写";
   box.innerHTML = '<div class="lpad">' + lvWageViewHtml(name) + "</div>";
-  lvWageSegBind(box, renderTeacher);
+  lvWageBind(box, renderTeacher);
 }
 function renderLeadWage(){
   var box = $("ldBody");
@@ -9351,7 +9513,7 @@ function renderLeadWage(){
     return;
   }
   box.innerHTML = '<div class="lpad">' + lvWageViewHtml(name) + "</div>";
-  lvWageSegBind(box, renderLeader);
+  lvWageBind(box, renderLeader);
 }
 
 /* ============================================================
@@ -9447,22 +9609,29 @@ async function renderReturnAdmin(){
 }
 
 /* ============================================================
-   后台 · 管理类 · 工资查询（大表填写；生活老师 + 队长）
+   后台 · 管理类 · 工资查询（大表按月填写；生活老师 + 队长 + 其他人员）
    ============================================================ */
 function viewWageAdmin(){
+  if(!can("wage.manage")) return '<div class="empty"><b>没有权限</b>找管理员开「工资查询」这一项</div>';
   renderWageAdmin();
   return '<div class="empty"><b>正在读取工资表</b>稍等一下</div>';
 }
 async function renderWageAdmin(){
   try{
-    await lvLoadWages(true);
+    await Promise.all([lvLoadWages(true), lvLoadStaff(true)]);
     if(curTab !== "wages") return;
     var box = $("aMain"); if(!box) return;
-    var staff = lvStaffList(), days = lvWageDays(), map = lvWageMap();
-    var ro = !!PERIOD.ro;
-    var html = '<div class="hd"><div><h2>工资查询</h2><p>' + esc(PERIOD.label) + " · 左侧是生活老师与队长的姓名、联系方式（系统读取）；后面按天填白天 / 夜间工资（元），填完点「确定保存」，以后可随时再改。后勤人员后续加入。</p></div>" +
-      '<button class="btn primary sm2" id="wgSaveTop"' + (ro ? " disabled" : "") + ">确定保存</button></div>";
-    if(ro) html += '<div class="note" style="margin-bottom:12px">正在看往期存档：工资表只能看，不能改。</div>';
+    var ym = lvCurMonth();
+    var staff = lvStaffList(), days = lvMonthDays(ym), map = lvWageMap(ym);
+    var html = '<div class="hd"><div><h2>工资查询</h2><p>工资以「月」为单位：左边是人员姓名、身份、联系方式（系统读取，抓不到的可以在格子里手填，保存后记住）；后面按整月的每一天填白天 / 夜间工资（元），填完点「确定保存」，以后可随时再改。后勤人员后续加入。</p></div>' +
+      '<button class="btn primary sm2" id="wgSaveTop">确定保存</button></div>' +
+      '<div class="wgbar">' +
+        '<button type="button" class="btn sm" data-wgmon="-1">‹ 上月</button>' +
+        '<input type="month" id="wgMonth" class="wgmon" value="' + esc(ym) + '" aria-label="工资月份">' +
+        '<button type="button" class="btn sm" data-wgmon="1">下月 ›</button>' +
+        '<b class="wgmtitle">' + esc(lvMonthLabel(ym)) + '</b>' +
+        '<span class="hint">共 ' + days.length + ' 天 · ' + staff.length + ' 人</span>' +
+      '</div>';
     if(!staff.length){
       html += '<div class="note">名单里还没有生活老师或队长，无法填写工资。</div>';
       box.innerHTML = html; wireWageAdmin(); return;
@@ -9474,21 +9643,22 @@ async function renderWageAdmin(){
       var wk = "日一二三四五六".charAt(dt.getDay());
       html += '<th colspan="2" class="wgday">' + (dt.getMonth() + 1) + "/" + dt.getDate() + " 周" + wk + "</th>";
     });
-    html += '<th colspan="3" class="wgsum">合计</th></tr><tr>';
+    html += '<th colspan="3" class="wgsum">本月合计</th></tr><tr>';
     days.forEach(function(){ html += '<th class="wgsub">白天</th><th class="wgsub">夜间</th>'; });
     html += '<th class="wgsub">白天</th><th class="wgsub">夜间</th><th class="wgsub">总计</th></tr></thead><tbody>';
     staff.forEach(function(s){
-      html += '<tr><td class="wgnm"><b>' + esc(s.name) + '</b></td><td><span class="tag ' + (s.role === "leader" ? "b" : "") + '">' + esc(s.roleName) + '</span></td><td class="wgph">' + esc(s.phone || "—") + "</td>";
+      html += '<tr><td class="wgnm"><b>' + esc(s.name) + '</b></td><td><span class="tag ' + (s.role === "leader" ? "b" : "") + '">' + esc(s.roleName) + "</span></td>" +
+        '<td class="wgph"><input class="wgphin" type="tel" inputmode="tel" data-wgph="' + esc(s.key) + '" value="' + esc(s.phone || "") + '" placeholder="可填" title="系统没抓到时手动填，保存后记住"></td>';
       days.forEach(function(d){
         var r = map[s.key + "|" + d] || {};
-        html += '<td><input class="wgin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|d") + '" value="' + esc(r.day_amt == null ? "" : r.day_amt) + '"' + (ro ? " disabled" : "") + "></td>" +
-          '<td><input class="wgin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|n") + '" value="' + esc(r.night_amt == null ? "" : r.night_amt) + '"' + (ro ? " disabled" : "") + "></td>";
+        html += '<td><input class="wgin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|d") + '" value="' + esc(r.day_amt == null ? "" : r.day_amt) + '"></td>' +
+          '<td><input class="wgin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|n") + '" value="' + esc(r.night_amt == null ? "" : r.night_amt) + '"></td>';
       });
       html += '<td class="wgsumc" data-wgsum="' + esc(s.key + "|d") + '">¥0</td><td class="wgsumc" data-wgsum="' + esc(s.key + "|n") + '">¥0</td><td class="wgsumc" data-wgsum="' + esc(s.key + "|t") + '">¥0</td></tr>';
     });
     html += "</tbody></table></div>" +
-      '<div class="wgfw"><div class="tqops"><button class="btn primary" style="width:auto;margin:0" id="wgSave"' + (ro ? " disabled" : "") + ">确定保存</button>" +
-      '<span class="tqstat" id="wgStat">共 ' + staff.length + " 人 × " + days.length + " 天；只填有工资的格子，空着按没填算</span></div></div>";
+      '<div class="wgfw"><div class="tqops"><button class="btn primary" style="width:auto;margin:0" id="wgSave">确定保存</button>' +
+      '<span class="tqstat" id="wgStat">共 ' + staff.length + " 人 × " + days.length + " 天（" + esc(ym) + "）；只填有工资的格子，空着按没填算；联系方式可直接改</span></div></div>";
     box.innerHTML = html;
     wireWageAdmin();
     wgRecalc();
@@ -9506,9 +9676,21 @@ function wireWageAdmin(){
   box.addEventListener("input", function(e){
     if(e.target && e.target.getAttribute && e.target.getAttribute("data-wg")) wgRecalc();
   });
+  box.addEventListener("change", function(e){
+    if(e.target && e.target.id === "wgMonth"){
+      var v = String(e.target.value || "");
+      if(lvMonthOk(v)){ LV.wm = v; if(curTab === "wages") renderWageAdmin(); }
+      else { e.target.value = lvCurMonth(); }
+    }
+  });
   box.addEventListener("click", function(e){
     var t = e.target;
-    if(t && (t.id === "wgSave" || t.id === "wgSaveTop")) saveWageTable();
+    if(t && (t.id === "wgSave" || t.id === "wgSaveTop")){ saveWageTable(); return; }
+    var mb = t && t.getAttribute ? t.getAttribute("data-wgmon") : null;
+    if(mb != null){
+      var dir = Number(mb) || 0;
+      if(dir){ LV.wm = lvMonthShift(lvCurMonth(), dir); if(curTab === "wages") renderWageAdmin(); }
+    }
   });
 }
 function wgRecalc(){
@@ -9533,10 +9715,11 @@ function wgRecalc(){
   }
 }
 async function saveWageTable(){
-  if(PERIOD.ro){ toast("往期存档不能改", "bad"); return; }
+  if(!can("wage.manage")){ toast("没有权限", "bad"); return; }
   var box = $("aMain");
   if(!box) return;
-  var staff = lvStaffList(), days = lvWageDays();
+  var ym = lvCurMonth();
+  var staff = lvStaffList(), days = lvMonthDays(ym);
   var inputs = box.querySelectorAll("input[data-wg]");
   var vals = {};
   for(var i = 0; i < inputs.length; i++){
@@ -9549,15 +9732,22 @@ async function saveWageTable(){
     }
     vals[k] = v;
   }
+  var phs = {};
+  var phIn = box.querySelectorAll("input[data-wgph]");
+  for(var p = 0; p < phIn.length; p++){
+    phs[phIn[p].getAttribute("data-wgph")] = String(phIn[p].value == null ? "" : phIn[p].value).trim();
+  }
   var now = new Date().toISOString();
   var by = (auth.me && auth.me.name) || "管理员";
-  var rows = [];
+  var rows = [], stRows = [];
   staff.forEach(function(s){
+    var phone = phs[s.key] != null ? phs[s.key] : (s.phone || "");
+    stRows.push({ id: s.key, name: s.name, role: s.role, phone: phone, updated_at: now, updated_by: by });
     days.forEach(function(d){
-      var id = "wg-" + PERIOD.id + "-" + s.key + "-" + d;
+      var id = "wg-" + ym + "-" + s.key + "-" + d;
       rows.push({
-        id: id, period_id: PERIOD.id, staff_key: s.key, staff_name: s.name, role: s.role,
-        phone: s.phone || "", day: d,
+        id: id, period_id: PERIOD.id, month: ym, staff_key: s.key, staff_name: s.name, role: s.role,
+        phone: phone, day: d,
         day_amt: vals[s.key + "|" + d + "|d"] || "",
         night_amt: vals[s.key + "|" + d + "|n"] || "",
         updated_at: now, updated_by: by
@@ -9569,10 +9759,12 @@ async function saveWageTable(){
   var beforeN = (LV.wages || []).length;
   try{
     await TB("fy_wages").upsert(rows, { onConflict: "id" });
+    await TB("fy_staff").upsert(stRows, { onConflict: "id" });
     await lvLoadWages(true);
-    await audit("wage.save", "工资表 " + PERIOD.label, { rows: beforeN }, { rows: rows.length, people: staff.length, days: days.length, updatedBy: by });
+    await lvLoadStaff(true);
+    await audit("wage.save", "工资表 " + ym, { rows: beforeN, month: ym }, { month: ym, rows: rows.length, people: staff.length, days: days.length, updatedBy: by });
     if(curTab === "wages") await renderWageAdmin();
-    toast("工资表已保存（" + staff.length + " 人 × " + days.length + " 天）", "ok");
+    toast("工资表已保存（" + ym + " · " + staff.length + " 人 × " + days.length + " 天）", "ok");
   }catch(e){
     toast("保存失败：" + (e.message || "网络异常"), "bad");
     btns.forEach(function(b){ if(b){ b.disabled = false; b.textContent = "确定保存"; } });

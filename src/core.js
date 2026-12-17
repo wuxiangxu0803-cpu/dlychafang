@@ -18,7 +18,7 @@ var PERMS = [
   ["room.assign",    "房间与分房", "查看房态、调整孩子房间"],
   ["transfer.manage","登记换房",   "记录换房并同步名单"],
   ["account.manage", "账号与权限", "建账号、分配功能点"],
-  ["export.data",    "导出表格",   "导出五个维度的台账"],
+  ["export.data",    "导出表格",   "导出查房台账（五个维度，不含工资）"],
   ["board.view",     "全营进度",   "只读查看查房进度"],
   ["record.clear",   "清空重来",   "删除某一天的查房记录 / 删掉误报的房间问题"],
   ["record.edit",    "修改记录",   "修改异常记录和房间问题（状态 / 备注 / 房号 / 类型）"],
@@ -26,7 +26,8 @@ var PERMS = [
   ["record.undo",    "撤销登记",   "队长可撤销本人当天登记的记录"],
   ["live.manage",    "开关控制",   "控制查房 / 报到等开关的开启与完毕"],
   ["status.manage",  "状态与提示词","管理查房状态和备注快捷提示词"],
-  ["wage.manage",    "工资查询",   "后台填写与查看工资大表（生活老师 + 队长）"],
+  ["wage.manage",    "工资查询",   "后台填写与查看工资大表（按月；生活老师 / 队长 / 其他人员）"],
+  ["wage.export",    "导出工资",   "在「导出表格」里导出工资表（按月，含金额）"],
   ["audit.view",     "操作日志",   "看谁改了什么"],
   ["check.own",      "本队查房",   "使用队长端记录"],
   ["arrive.view",    "报到总览",   "看全营报到进度与明细"],
@@ -419,7 +420,7 @@ function TB(name){
   var q = c.database.from(name);
   /* 往期的存档页：写操作在数据层就拦死，避免哪个角落漏了按钮检查 */
   if(!PERIOD.ro) return q;
-  if(name === "fy_periods" || name === "fy_audit") return q;
+  if(name === "fy_periods" || name === "fy_audit" || name === "fy_wages" || name === "fy_staff") return q;
   ["insert", "update", "upsert", "delete"].forEach(function(m){
     if(typeof q[m] === "function"){
       q[m] = function(){ throw new Error("这是往期的存档（只读）：只能看不能改。要改数据请先切回进行中的那一期。"); };

@@ -85,7 +85,7 @@ var NAV = [
     { k: "statuses", t: "状态与提示词", perm: "status.manage" },
     { k: "switches", t: "开关控制",    perm: "live.manage" },
     { k: "wages",    t: "工资查询",    perm: "wage.manage" },
-    { k: "export",   t: "导出表格",    perm: "export.data" }
+    { k: "export",   t: "导出表格",    perm: ["export.data", "wage.export"] }
   ] },
   { g: "mentor", t: "导师类", items: [
     { k: "mentor_rooms",  t: "导师房间查询" },
@@ -104,13 +104,20 @@ var NAV = [
 ];
 var curTab = "overview";
 
+/* 菜单权限：perm 可以是单个权限点，也可以是数组（任意一个命中即可） */
+function navOk(t){
+  if(!t.perm) return true;
+  if(Array.isArray(t.perm)) return t.perm.some(function(k){ return can(k); });
+  return can(t.perm);
+}
+
 /* 展平成当前账号能看到的页面列表（给权限判断 / 页内查找用） */
 function visibleTabs(){
   var out = [];
   NAV.forEach(function(n){
     if(n.items){
-      n.items.forEach(function(t){ if(!t.perm || can(t.perm)) out.push(t); });
-    }else if(!n.perm || can(n.perm)){
+      n.items.forEach(function(t){ if(navOk(t)) out.push(t); });
+    }else if(navOk(n)){
       out.push(n);
     }
   });
@@ -141,7 +148,7 @@ function renderNav(){
   var h = "";
   NAV.forEach(function(n){
     if(n.items){
-      var items = n.items.filter(function(t){ return !t.perm || can(t.perm); });
+      var items = n.items.filter(function(t){ return navOk(t); });
       /* 有子项但都没权限就整组隐藏；本身是空的组（队长类）保留占位 */
       if(!items.length && n.items.length) return;
       var open = navIsOpen(n.g);
@@ -152,7 +159,7 @@ function renderNav(){
         '<div class="navsub">' +
           (items.length ? items.map(navLeafHtml).join("") : '<div class="navnone">暂无二级分类</div>') +
         '</div></div>';
-    }else if(!n.perm || can(n.perm)){
+    }else if(navOk(n)){
       h += navLeafHtml(n);
     }
   });
