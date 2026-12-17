@@ -787,6 +787,11 @@ tr.grp:hover td{background:#F1F5FD}
 #ldSeg::-webkit-scrollbar{display:none}
 #ldSeg button{flex:1 0 auto;white-space:nowrap;padding:0 8px;font-size:12.5px}
 .tqtel{color:var(--brand);text-decoration:underline;text-underline-offset:2px;font-weight:600}
+/* 迭代 47：每个孩子最底部一横排 —— 左：教练姓名，右：教练电话（可点击拨号） */
+.tqcoach{display:flex;align-items:center;gap:10px;margin-top:8px;padding-top:7px;border-top:1px dashed var(--line2);min-width:0}
+.tqcoach .tqcn{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1 1 auto;font-size:13px;font-weight:600;color:var(--ink);word-break:break-word}
+.tqcoach .tql{flex:0 0 auto;font-style:normal;color:var(--faint);font-size:11px;font-weight:400}
+.tqcoach .tqcp{margin-left:auto;flex:0 0 auto;text-align:right;white-space:nowrap;font-size:13px}
 .pill.b{background:var(--brand-soft);color:var(--brand)}
 .tst.nopol{background:var(--brand-soft);color:var(--brand)}
 .stpicks .stpick.wide{grid-column:1/-1;height:54px}

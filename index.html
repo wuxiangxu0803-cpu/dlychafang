@@ -795,6 +795,11 @@ tr.grp:hover td{background:#F1F5FD}
 #ldSeg::-webkit-scrollbar{display:none}
 #ldSeg button{flex:1 0 auto;white-space:nowrap;padding:0 8px;font-size:12.5px}
 .tqtel{color:var(--brand);text-decoration:underline;text-underline-offset:2px;font-weight:600}
+/* 迭代 47：每个孩子最底部一横排 —— 左：教练姓名，右：教练电话（可点击拨号） */
+.tqcoach{display:flex;align-items:center;gap:10px;margin-top:8px;padding-top:7px;border-top:1px dashed var(--line2);min-width:0}
+.tqcoach .tqcn{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1 1 auto;font-size:13px;font-weight:600;color:var(--ink);word-break:break-word}
+.tqcoach .tql{flex:0 0 auto;font-style:normal;color:var(--faint);font-size:11px;font-weight:400}
+.tqcoach .tqcp{margin-left:auto;flex:0 0 auto;text-align:right;white-space:nowrap;font-size:13px}
 .pill.b{background:var(--brand-soft);color:var(--brand)}
 .tst.nopol{background:var(--brand-soft);color:var(--brand)}
 .stpicks .stpick.wide{grid-column:1/-1;height:54px}
@@ -1943,18 +1948,23 @@ function tqRoomsOf(teacherName){
   });
 }
 /* 生活老师端 + 后台预览共用的只读卡片渲染
-   迭代 46：教练、教练联系方式固定排在每个孩子所有字段（含备注）最后；
-   营员手机号、教练联系方式可点击直接拨号（tel: 链接） */
+   迭代 46：营员手机号、教练联系方式可点击直接拨号（tel: 链接）
+   迭代 47：教练、教练电话固定放在每个孩子最底部一整横排（姓名在左、电话在右），
+            不管上面有多少条信息、后台字段怎么排，都在最后一行，不再散落在信息网格里 */
 var TQ_LAST_FIELDS = { coach: 1, coach_phone: 1 };
 var TQ_TEL_FIELDS = { kid_phone: 1, coach_phone: 1 };
 function tqRoomCardsHtml(teacherName, fields, opt){
   opt = opt || {};
   fields = fields || [];
-  var defs = fields.map(tqFieldDef).filter(function(x){ return !!x; });
-  defs = defs.filter(function(d){ return !TQ_LAST_FIELDS[d.key]; })
-    .concat(defs.filter(function(d){ return !!TQ_LAST_FIELDS[d.key]; }));
+  var allDefs = fields.map(tqFieldDef).filter(function(x){ return !!x; });
+  var showCoach = false, showCoachPhone = false;
+  allDefs.forEach(function(d){
+    if(d.key === "coach") showCoach = true;
+    if(d.key === "coach_phone") showCoachPhone = true;
+  });
+  var defs = allDefs.filter(function(d){ return !TQ_LAST_FIELDS[d.key]; });
   var hasName = fields.indexOf("name") >= 0;
-  if(!defs.length){
+  if(!allDefs.length){
     return '<div class="tqempty"><b>管理员还没有勾选可查看的信息</b><span>请到后台「导师类 → 导师房间查询」勾选字段并保存，这里才会显示内容。</span></div>';
   }
   var rooms = tqRoomsOf(teacherName), total = 0;
@@ -1980,8 +1990,18 @@ function tqRoomCardsHtml(teacherName, fields, opt){
         }
         items += '<div class="tqitem"><span class="tql">' + esc(d.label) + '</span><span class="tqv">' + vh + "</span></div>";
       });
-      if(!items) html += "</div>";
-      else html += '<div class="tqitems' + (hasName ? "" : " noname") + '">' + items + "</div></div>";
+      if(items) html += '<div class="tqitems' + (hasName ? "" : " noname") + '">' + items + "</div>";
+      if(showCoach || showCoachPhone){
+        var cn = showCoach && !tqBlank(tqAttr(m, "coach")) ? String(tqAttr(m, "coach")) : "";
+        var cp = showCoachPhone && !tqBlank(tqAttr(m, "coach_phone")) ? String(tqAttr(m, "coach_phone")) : "";
+        var cph = '<span class="tqv off">—</span>';
+        if(cp){
+          var ctel = cp.replace(/[^0-9+]/g, "");
+          cph = ctel ? '<a class="tqtel" href="tel:' + esc(ctel) + '" title="点击拨号">' + esc(cp) + "</a>" : '<span class="tqv">' + esc(cp) + "</span>";
+        }
+        html += '<div class="tqcoach"><span class="tqcn"><em class="tql">教练</em><b>' + esc(cn || "—") + '</b></span><span class="tqcp">' + cph + "</span></div>";
+      }
+      html += "</div>";
     });
     html += "</div>";
   });
@@ -3194,11 +3214,38 @@ async function commitRichSync(){
         byName[rec.name] = nm; added++;
       }
     }
+    /* 迭代 47：名单里的「生活老师联系方式」也写进 fy_staff（含只带「不住宿」走读生、没有房间行的老师），
+       工资页/导出才抓得到电话；人工在工资页填过的电话不覆盖（updated_by 不是「名单同步」的保留） */
+    var tPh = {};
+    R.rows.forEach(function(rec){
+      var tn = String(rec.teacher_name || "").trim();
+      var tp = String(rec.teacher_phone || "").trim();
+      if(tn && tp) tPh[tn] = tp;
+    });
+    var stUp = 0;
+    var tKeys = Object.keys(tPh);
+    if(tKeys.length){
+      var stOld = {};
+      try{ (await sel("fy_staff") || []).forEach(function(x){ if(x && x.id) stOld[x.id] = x; }); }catch(e){}
+      var stNow = new Date().toISOString();
+      var stRows = [];
+      tKeys.forEach(function(tn){
+        var old = stOld[tn];
+        var oldPh = old ? String(old.phone || "").trim() : "";
+        if(old && oldPh === tPh[tn] && String(old.updated_by || "") === "名单同步") return;
+        if(old && oldPh !== "" && String(old.updated_by || "") !== "名单同步") return;
+        stRows.push({ id: tn, name: tn, role: (old && old.role) || "teacher", phone: tPh[tn], updated_at: stNow, updated_by: "名单同步" });
+      });
+      if(stRows.length){
+        await TB("fy_staff").upsert(stRows, { onConflict: "id" });
+        stUp = stRows.length;
+      }
+    }
     await audit("roster.sync", PERIOD.id,
       { members: DB.members.length },
       { fileName: R.fileName, matched: R.matched, updated: updates, added: added,
         baseChanged: R.changed, extraUpdated: R.extraChanged, roomsUpdated: roomsUpd, roomsAdded: roomsAdd,
-        duplicates: R.dups.length, recordsDeleted: 0 });
+        duplicates: R.dups.length, recordsDeleted: 0, staffPhones: stUp });
     await loadData();
     try{ await loadArrivals(); }catch(e){}
     IMPORT.rich = null;
@@ -3208,6 +3255,7 @@ async function commitRichSync(){
       "匹配现有 " + R.matched + " 人（更新档案 " + updates + " 条，其中基础字段变化 " + R.changed + " 人）" +
       (added ? "，新增 " + added + " 人" : "") +
       (roomsUpd ? "，更新房间 " + roomsUpd + " 间" : "") + (roomsAdd ? "，新增房间 " + roomsAdd + " 间" : "") +
+      (stUp ? "，同步老师电话 " + stUp + " 个" : "") +
       "。<br><b>没有删除或软删任何查房记录、报到记录、换房流水、房间问题。</b><br>" +
       "营员的编号、识别码、队长都保持原样。</div>" +
       '<div class="bar"><button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'mentor_rooms\')">去设「导师房间查询」字段</button>' +
@@ -10134,7 +10182,7 @@ async function renderWageAdmin(){
     var box = $("aMain"); if(!box) return;
     var ym = lvCurMonth();
     var staff = lvStaffList(), days = lvMonthDays(ym), map = lvWageMap(ym);
-    var html = '<div class="hd"><div><h2>工资查询</h2><p>工资以「月」为单位：左边是人员姓名、身份、联系方式（系统读取，抓不到的可以在格子里手填，保存后记住）；后面按整月的每一天填白天 / 夜间工资（元），填完点「确定保存」，以后可随时再改。后勤人员后续加入。</p></div>' +
+    var html = '<div class="hd"><div><h2>工资查询</h2><p>工资以「月」为单位：左边是人员姓名、身份、联系方式（生活老师自动读取名单/分房表里的电话；队长、只带「不住宿」走读生的老师名单里没有电话时，直接在「可填」格子里填手机号，点「确定保存」后会记住，导出也会带上）；后面按整月的每一天填白天 / 夜间工资（元），填完点「确定保存」，以后可随时再改。后勤人员后续加入。</p></div>' +
       '<button class="btn primary sm2" id="wgSaveTop">确定保存</button></div>' +
       '<div class="wgbar">' +
         '<button type="button" class="btn sm" data-wgmon="-1">‹ 上月</button>' +

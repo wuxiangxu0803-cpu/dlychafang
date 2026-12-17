@@ -991,18 +991,23 @@ function tqRoomsOf(teacherName){
   });
 }
 /* 生活老师端 + 后台预览共用的只读卡片渲染
-   迭代 46：教练、教练联系方式固定排在每个孩子所有字段（含备注）最后；
-   营员手机号、教练联系方式可点击直接拨号（tel: 链接） */
+   迭代 46：营员手机号、教练联系方式可点击直接拨号（tel: 链接）
+   迭代 47：教练、教练电话固定放在每个孩子最底部一整横排（姓名在左、电话在右），
+            不管上面有多少条信息、后台字段怎么排，都在最后一行，不再散落在信息网格里 */
 var TQ_LAST_FIELDS = { coach: 1, coach_phone: 1 };
 var TQ_TEL_FIELDS = { kid_phone: 1, coach_phone: 1 };
 function tqRoomCardsHtml(teacherName, fields, opt){
   opt = opt || {};
   fields = fields || [];
-  var defs = fields.map(tqFieldDef).filter(function(x){ return !!x; });
-  defs = defs.filter(function(d){ return !TQ_LAST_FIELDS[d.key]; })
-    .concat(defs.filter(function(d){ return !!TQ_LAST_FIELDS[d.key]; }));
+  var allDefs = fields.map(tqFieldDef).filter(function(x){ return !!x; });
+  var showCoach = false, showCoachPhone = false;
+  allDefs.forEach(function(d){
+    if(d.key === "coach") showCoach = true;
+    if(d.key === "coach_phone") showCoachPhone = true;
+  });
+  var defs = allDefs.filter(function(d){ return !TQ_LAST_FIELDS[d.key]; });
   var hasName = fields.indexOf("name") >= 0;
-  if(!defs.length){
+  if(!allDefs.length){
     return '<div class="tqempty"><b>管理员还没有勾选可查看的信息</b><span>请到后台「导师类 → 导师房间查询」勾选字段并保存，这里才会显示内容。</span></div>';
   }
   var rooms = tqRoomsOf(teacherName), total = 0;
@@ -1028,8 +1033,18 @@ function tqRoomCardsHtml(teacherName, fields, opt){
         }
         items += '<div class="tqitem"><span class="tql">' + esc(d.label) + '</span><span class="tqv">' + vh + "</span></div>";
       });
-      if(!items) html += "</div>";
-      else html += '<div class="tqitems' + (hasName ? "" : " noname") + '">' + items + "</div></div>";
+      if(items) html += '<div class="tqitems' + (hasName ? "" : " noname") + '">' + items + "</div>";
+      if(showCoach || showCoachPhone){
+        var cn = showCoach && !tqBlank(tqAttr(m, "coach")) ? String(tqAttr(m, "coach")) : "";
+        var cp = showCoachPhone && !tqBlank(tqAttr(m, "coach_phone")) ? String(tqAttr(m, "coach_phone")) : "";
+        var cph = '<span class="tqv off">—</span>';
+        if(cp){
+          var ctel = cp.replace(/[^0-9+]/g, "");
+          cph = ctel ? '<a class="tqtel" href="tel:' + esc(ctel) + '" title="点击拨号">' + esc(cp) + "</a>" : '<span class="tqv">' + esc(cp) + "</span>";
+        }
+        html += '<div class="tqcoach"><span class="tqcn"><em class="tql">教练</em><b>' + esc(cn || "—") + '</b></span><span class="tqcp">' + cph + "</span></div>";
+      }
+      html += "</div>";
     });
     html += "</div>";
   });
