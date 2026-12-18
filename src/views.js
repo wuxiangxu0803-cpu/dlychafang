@@ -573,7 +573,10 @@ function handleFile(f){
    写进基础字段 leader_name（不再当扩展字段丢掉）。队长账号按 leader_name 分孩子，必须有这一列。 */
 var RICH_HEAD = {
   "营员姓名": "name", "性别": "gender", "年龄": "age", "楼阁": "house", "房号": "room",
-  "生活老师": "teacher", "生活老师联系方式": "teacher_phone", "房间": "room_type",
+  "生活老师": "teacher", "生活老师联系方式": "teacher_phone", "生活老师电话": "teacher_phone",
+  "生活老师手机号": "teacher_phone", "生活老师联系电话": "teacher_phone", "老师联系方式": "teacher_phone",
+  "老师电话": "teacher_phone", "老师手机号": "teacher_phone", "辅导员联系方式": "teacher_phone",
+  "辅导员电话": "teacher_phone", "辅导员手机号": "teacher_phone", "房间": "room_type",
   "营员队长": "leader", "带队队长": "leader", "队长": "leader", "队长姓名": "leader", "带队": "leader",
   "营种": "camp_type", "是否住宿": "stay_flag", "订单号": "order_no", "营员马甲": "vest",
   "出生日期": "birth", "证件号": "id_no", "证件类型": "id_type",
@@ -591,6 +594,9 @@ function cleanCell(v){ return String(v == null ? "" : v).replace(/[\r\n]+/g, " "
 function richHeadKey(v){
   if(v in RICH_HEAD) return RICH_HEAD[v];
   if(/队长|带队/.test(v) && !/电话|联系|手机|号码/.test(v)) return "leader";
+  /* 迭代 51：生活老师电话列兼容各种写法（「生活老师电话」「老师联系电话」「生活老师联系方式（必填）」…），
+     带电话 / 联系 / 手机 / 号码且指老师的列归 teacher_phone；营员手机号 / 教练联系方式 / 队长电话不误判 */
+  if(/老师|辅导员/.test(v) && /电话|联系|手机|号码/.test(v) && !/营员|孩子|家长|监护人|教练|队长/.test(v)) return "teacher_phone";
   return null;
 }
 function richHeadRow(arr){
@@ -748,6 +754,9 @@ function renderRichPreview(){
       (R.map.leader != null
         ? "· 表里有「队长」列：该格有名字就更新成表里的队长，空白不覆盖现有队长<br>"
         : "· <b>本表没识别到「队长」列</b>（表头要有「营员队长 / 带队队长 / 队长」），导入后队长会留空<br>") +
+      (R.map.teacher_phone != null
+        ? "· 表里有「生活老师联系方式」列：同步时更新房间电话，并写入工资查询的联系方式<br>"
+        : "· <b>本表没识别到「生活老师联系方式」列</b>（表头要有「生活老师联系方式 / 生活老师电话 / 老师电话」），工资查询里老师联系方式会为空<br>") +
       "· 不删除、不软删任何查房记录、报到记录、换房流水、房间问题、房间<br>" +
       "· 分房表多出来的列存入成员扩展档案（默认只存档，不在查房进度/导出里新增或减少列）</div>";
   if(R.map.leader != null){
@@ -904,12 +913,16 @@ async function commitRichSync(){
         stUp = stRows.length;
       }
     }
+    await loadData();
+    /* 迭代 51：名单里的队长如果已有账号（之前是生活老师/工作人员），同步后自动改成队长角色 + 队长默认权限，
+       避免「这期是队长，但账号还是生活老师」 */
+    var roleUp = [];
+    try{ if(typeof syncLeaderRolesFromRoster === "function") roleUp = await syncLeaderRolesFromRoster("名单同步"); }catch(e){}
     await audit("roster.sync", PERIOD.id,
       { members: DB.members.length },
       { fileName: R.fileName, matched: R.matched, updated: updates, added: added,
         baseChanged: R.changed, extraUpdated: R.extraChanged, roomsUpdated: roomsUpd, roomsAdded: roomsAdd,
-        duplicates: R.dups.length, recordsDeleted: 0, staffPhones: stUp });
-    await loadData();
+        duplicates: R.dups.length, recordsDeleted: 0, staffPhones: stUp, roleUpgraded: roleUp });
     try{ await loadArrivals(); }catch(e){}
     IMPORT.rich = null;
     if($("st2")) $("st2").className = "done";
@@ -919,6 +932,7 @@ async function commitRichSync(){
       (added ? "，新增 " + added + " 人" : "") +
       (roomsUpd ? "，更新房间 " + roomsUpd + " 间" : "") + (roomsAdd ? "，新增房间 " + roomsAdd + " 间" : "") +
       (stUp ? "，同步老师电话 " + stUp + " 个" : "") +
+      (roleUp.length ? "，同步队长权限 " + roleUp.length + " 人（" + esc(roleUp.join("、")) + "）" : "") +
       "。<br><b>没有删除或软删任何查房记录、报到记录、换房流水、房间问题。</b><br>" +
       "营员的编号、识别码保持原样；队长按表里的「队长」列更新（空白格不覆盖）。</div>" +
       '<div class="bar"><button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'mentor_rooms\')">去设「导师房间查询」字段</button>' +

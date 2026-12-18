@@ -235,7 +235,7 @@ async function renderProgress(skipLoad){
     if(s >= 2) streak.push({ m: m, n: s });
   });
   streak.sort(function(a, b){
-    return (b.n - a.n) || String(a.m.room_no || "").localeCompare(String(b.m.room_no || ""));
+    return (b.n - a.n) || roomNoCmp(a.m.room_no || "", b.m.room_no || "");
   });
   if(streak.length){
     html += '<div class="card streakcard" style="margin-top:12px"><h3>连续多天有状况 ' + streak.length + ' 人</h3>' +
@@ -323,29 +323,38 @@ async function renderProgress(skipLoad){
       }).join("") + "</tbody></table></div></div>";
   }
 
-  // 还没查
+  // 还没查（迭代 51：按楼阁分组，组内按房号数值从小到大；卡片同时显示楼阁 + 房号）
   if(un.length){
     var byRoom = {}, order = [];
     un.forEach(function(m){
       var no = String(m.room_no || "未分房");
-      if(!byRoom[no]){ byRoom[no] = []; order.push(no); }
-      byRoom[no].push(m);
+      if(!byRoom[no]){
+        byRoom[no] = { no: no, house: roomHouseLabel(no, m.house), kids: [] };
+        order.push(no);
+      }
+      byRoom[no].kids.push(m);
     });
-    order.sort(function(a, b){ return String(a).localeCompare(String(b)); });
+    var roomGroups = groupRoomCards(order.map(function(no){ return byRoom[no]; }));
     html += '<div class="card" style="margin-top:12px"><h3>还没查的 ' + un.length + ' 人</h3>' +
-      '<p class="sub">按房间列，方便直接去催 · 点房间看明细</p><div class="rooms">' +
-      order.map(function(no){
-        var pIss = (PROG.prevIssues || []).filter(function(r){ return String(r.room_no) === String(no); });
-        return '<div class="room click" data-drill-room="' + esc(no) + '"><div class="rh"><b>' + esc(no) + "</b><span>" +
-          byRoom[no].length + " 人</span></div>" +
-          (pIss.length ? '<div class="warnline">昨晚报过房间问题</div>' : "") +
-          byRoom[no].map(function(m){
-            var pv = PROG.prev[m.id];
-            var pvBad = isBadCheck(pv);
-            return '<div class="kid"><i>' + pad3(m.seq) + "</i>" + esc(m.name) +
-              (pvBad ? ' <span class="tag warn" style="margin-left:auto">昨·' + esc(lstatName(pv.status)) + "</span>" : "") + "</div>";
-          }).join("") + "</div>";
-      }).join("") + "</div></div>";
+      '<p class="sub">按楼阁分组，组内按房号从小到大 · 点房间看明细</p>' +
+      roomGroups.map(function(g){
+        var gN = g.rooms.reduce(function(n, r){ return n + r.kids.length; }, 0);
+        return '<div class="house"><h4>' + esc(g.house) + '<span class="cnt">' + g.rooms.length + " 间 · " + gN + " 人</span></h4>" +
+          '<div class="rooms">' +
+          g.rooms.map(function(rm){
+            var no = rm.no;
+            var pIss = (PROG.prevIssues || []).filter(function(r){ return String(r.room_no) === String(no); });
+            return '<div class="room click" data-drill-room="' + esc(no) + '"><div class="rh"><b>' + esc(roomDisplay(no, rm.house)) + "</b><span>" +
+              rm.kids.length + " 人</span></div>" +
+              (pIss.length ? '<div class="warnline">昨晚报过房间问题</div>' : "") +
+              rm.kids.map(function(m){
+                var pv = PROG.prev[m.id];
+                var pvBad = isBadCheck(pv);
+                return '<div class="kid"><i>' + pad3(m.seq) + "</i>" + esc(m.name) +
+                  (pvBad ? ' <span class="tag warn" style="margin-left:auto">昨·' + esc(lstatName(pv.status)) + "</span>" : "") + "</div>";
+              }).join("") + "</div>";
+          }).join("") + "</div></div>";
+      }).join("") + "</div>";
   }
 
   box.innerHTML = html;
@@ -664,6 +673,38 @@ function boardRoom(no){
   }
   return null;
 }
+/* 房间所属楼阁：不住宿单独一组；成员没带楼阁就查房间表；仍没有归「未标楼阁」 */
+function roomHouseLabel(no, house){
+  var n = String(no == null ? "" : no).trim();
+  if(isNoStayRoom(n)) return NOSTAY;
+  var h = String(house == null ? "" : house).trim();
+  if(!h || h === NOSTAY){
+    var r = boardRoom(n);
+    if(r && r.house) h = String(r.house).trim();
+  }
+  return (h && h !== NOSTAY) ? h : "未标楼阁";
+}
+/* 查房进度页房间卡片统一分组：先按楼阁固定顺序，同楼阁内按房号数值排（101 < 803 < 1001） */
+function groupRoomCards(list){
+  var arr = (list || []).slice();
+  arr.sort(function(a, b){
+    var ha = roomHouseLabel(a.no, a.house), hb = roomHouseLabel(b.no, b.house);
+    if(ha !== hb){
+      var ra = ha === NOSTAY ? 9999 : (ha === "未标楼阁" ? 9998 : houseRank(ha));
+      var rb = hb === NOSTAY ? 9999 : (hb === "未标楼阁" ? 9998 : houseRank(hb));
+      if(ra !== rb) return ra - rb;
+      return cmpHouse(ha, hb);
+    }
+    return roomNoCmp(a.no, b.no);
+  });
+  var groups = [], cur = null;
+  arr.forEach(function(x){
+    var h = roomHouseLabel(x.no, x.house);
+    if(!cur || cur.house !== h){ cur = { house: h, rooms: [] }; groups.push(cur); }
+    cur.rooms.push(x);
+  });
+  return groups;
+}
 function boardKids(no){
   return DB.members.filter(function(m){ return String(m.room_no || "未分房") === String(no); });
 }
@@ -739,10 +780,10 @@ function drillLeader(name){
   var order = [], map = {};
   kids.forEach(function(m){
     var no = String(m.room_no || "未分房");
-    if(!map[no]){ map[no] = []; order.push(no); }
-    map[no].push(m);
+    if(!map[no]){ map[no] = { no: no, house: roomHouseLabel(no, m.house), kids: [] }; order.push(no); }
+    map[no].kids.push(m);
   });
-  order.sort(function(a, b){ return String(a).localeCompare(String(b)); });
+  var roomGroups = groupRoomCards(order.map(function(no){ return map[no]; }));
 
   var done = 0, bad = 0, pbad = 0, hot = 0;
   kids.forEach(function(m){
@@ -761,24 +802,28 @@ function drillLeader(name){
 
   if(!kids.length) return html + '<div class="card"><p class="tag">这位队长名下没有孩子</p></div>';
 
-  html += '<div class="rooms wide">' + order.map(function(no){
-    var r = boardRoom(no) || {};
-    var ks = map[no], d = 0, b = 0, p = 0;
-    ks.forEach(function(m){
-      var c = PROG.checks[m.id];
-      if(c){ d++; if(stBad(c.status)) b++; }
-      if(isBadCheck(PROG.prev[m.id])) p++;
-    });
-    var iss = issuesOfRoom(no, PROG.issues);
-    var pIss = issuesOfRoom(no, PROG.prevIssues);
-    return '<div class="room click" data-drill-room="' + esc(no) + '">' +
-      '<div class="rh"><b>' + esc(no) + "</b>" +
-        '<span class="cnt">' + esc(isNoStayRoom(no) ? "走读 · 不占房间" : (r.teacher_name || "未指定老师")) + "</span>" +
-        '<span class="cnt">' + d + "/" + ks.length + "</span></div>" +
-      (iss.length ? '<div class="warnline">房间问题 ' + iss.length + " 条</div>" : "") +
-      (!iss.length && pIss.length ? '<div class="warnline">昨晚报过房间问题</div>' : "") +
-      ks.map(kidLine).join("") + "</div>";
-  }).join("") + "</div>";
+  html += roomGroups.map(function(g){
+    return '<div class="house"><h4>' + esc(g.house) + '<span class="cnt">' + g.rooms.length + " 间</span></h4>" +
+      '<div class="rooms wide">' + g.rooms.map(function(rm){
+        var no = rm.no;
+        var r = boardRoom(no) || {};
+        var ks = rm.kids, d = 0, b = 0, p = 0;
+        ks.forEach(function(m){
+          var c = PROG.checks[m.id];
+          if(c){ d++; if(stBad(c.status)) b++; }
+          if(isBadCheck(PROG.prev[m.id])) p++;
+        });
+        var iss = issuesOfRoom(no, PROG.issues);
+        var pIss = issuesOfRoom(no, PROG.prevIssues);
+        return '<div class="room click" data-drill-room="' + esc(no) + '">' +
+          '<div class="rh"><b>' + esc(roomDisplay(no, rm.house)) + "</b>" +
+            '<span class="cnt">' + esc(isNoStayRoom(no) ? "走读 · 不占房间" : (r.teacher_name || "未指定老师")) + "</span>" +
+            '<span class="cnt">' + d + "/" + ks.length + "</span></div>" +
+          (iss.length ? '<div class="warnline">房间问题 ' + iss.length + " 条</div>" : "") +
+          (!iss.length && pIss.length ? '<div class="warnline">昨晚报过房间问题</div>' : "") +
+          ks.map(kidLine).join("") + "</div>";
+      }).join("") + "</div></div>";
+  }).join("");
   return html;
 }
 

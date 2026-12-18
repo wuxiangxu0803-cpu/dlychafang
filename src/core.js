@@ -341,6 +341,34 @@ function roomNum(no){
   var s = String(no == null ? "" : no).trim();
   return /^\d+$/.test(s) ? parseInt(s, 10) : null;
 }
+/* 房号自然排序：按数值比，不按字符串比（101 < 1001，101 < 803 < 1003）；非数字房号排最后 */
+function roomNoCmp(a, b){
+  var sa = String(a == null ? "" : a).trim(), sb = String(b == null ? "" : b).trim();
+  if(sa === sb) return 0;
+  var da = /\d/.test(sa), db = /\d/.test(sb);
+  if(da !== db) return da ? -1 : 1;
+  if(!da){
+    try{ var r0 = sa.localeCompare(sb, "zh-Hans-CN"); if(r0) return r0; }catch(e){}
+    return sa < sb ? -1 : 1;
+  }
+  var pa = sa.match(/\d+|\D+/g) || [], pb = sb.match(/\d+|\D+/g) || [];
+  var n = Math.max(pa.length, pb.length);
+  for(var i = 0; i < n; i++){
+    var xa = pa[i], xb = pb[i];
+    if(xa == null) return -1;
+    if(xb == null) return 1;
+    var na = /^\d+$/.test(xa), nb = /^\d+$/.test(xb);
+    if(na && nb){
+      var va = parseInt(xa, 10), vb = parseInt(xb, 10);
+      if(va !== vb) return va - vb;
+      if(xa.length !== xb.length) return xa.length - xb.length;
+    }else if(xa !== xb){
+      try{ var r1 = xa.localeCompare(xb, "zh-Hans-CN"); if(r1) return r1; }catch(e){}
+      return xa < xb ? -1 : 1;
+    }
+  }
+  return 0;
+}
 function cmpHouse(a, b){
   var A = String(a || "").trim(), B = String(b || "").trim();
   if(A === B) return 0;
@@ -854,7 +882,7 @@ async function loadData(){
   trans = (trans || []).filter(function(t){ return !t.deleted; });
   rooms.sort(function(a, b){
     if((a.floor || 0) !== (b.floor || 0)) return (a.floor || 0) - (b.floor || 0);
-    return String(a.room_no).localeCompare(String(b.room_no));
+    return roomNoCmp(a.room_no, b.room_no);
   });
   mems.sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
   trans.sort(function(a, b){ return String(b.at_time || "").localeCompare(String(a.at_time || "")); });
@@ -981,12 +1009,7 @@ function tqRoomsOf(teacherName){
     map[no].kids.push(m);
   });
   order.sort(function(a, b){
-    var ra = map[a], rb = map[b];
-    var na = isNoStayRoom(ra.no), nb = isNoStayRoom(rb.no);
-    if(na !== nb) return na ? 1 : -1;
-    var c = String(ra.house).localeCompare(String(rb.house), "zh");
-    if(c) return c;
-    return String(ra.no).localeCompare(String(rb.no), "zh");
+    return cmpRoom(map[a], map[b]);
   });
   return order.map(function(no){
     var r = map[no];

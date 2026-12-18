@@ -61,7 +61,7 @@ function expRows(k, D){
     var head2 = ["日期", "楼阁", "房号", "生活老师", "房间队长", "问题类型", "说明", "上报人", "上报时间"];
     var list = D.issues.slice().sort(function(a, b){
       if(dOnly(a.day) !== dOnly(b.day)) return dOnly(a.day) < dOnly(b.day) ? -1 : 1;
-      return String(a.room_no).localeCompare(String(b.room_no));
+      return roomNoCmp(a.room_no, b.room_no);
     });
     var rows2 = list.map(function(x){
       var t = roomMeta(x.room_no);
@@ -76,8 +76,8 @@ function expRows(k, D){
     var head3 = ["日期", "星期", "楼阁", "房号", "生活老师", "队长", "营员编号", "姓名", "识别码", "状态", "备注", "查房人", "记录时间"];
     var list3 = D.checks.slice().sort(function(a, b){
       if(dOnly(a.day) !== dOnly(b.day)) return dOnly(a.day) < dOnly(b.day) ? -1 : 1;
-      var ra = String(a.room_no), rb = String(b.room_no);
-      if(ra !== rb) return ra.localeCompare(rb);
+      var rc = roomNoCmp(a.room_no, b.room_no);
+      if(rc) return rc;
       return String(a.member_name).localeCompare(String(b.member_name));
     });
     var rows3 = list3.map(function(c){

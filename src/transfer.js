@@ -206,8 +206,8 @@ function viewTransfer(){
   if(TR.kid && !memberById(TR.kid)){ TR.kid = ""; TR.toLeader = ""; }
   if(!TR.toRoom) TR.toLeader = "";
   var kids = DB.members.slice().sort(function(a, b){
-    var ra = String(a.room_no || "zzz"), rb = String(b.room_no || "zzz");
-    if(ra !== rb) return ra.localeCompare(rb);
+    var rc = roomNoCmp(a.room_no || "未分房", b.room_no || "未分房");
+    if(rc) return rc;
     return (a.seq || 0) - (b.seq || 0);
   });
 
@@ -317,8 +317,8 @@ function trKidPool(){
   var q = String(TR.q || "").trim().toLowerCase();
   var words = q ? q.split(/\s+/) : [];
   var list = DB.members.slice().sort(function(a, b){
-    var ra = String(a.room_no || "zzz"), rb = String(b.room_no || "zzz");
-    if(ra !== rb) return ra.localeCompare(rb);
+    var rc = roomNoCmp(a.room_no || "未分房", b.room_no || "未分房");
+    if(rc) return rc;
     return (a.seq || 0) - (b.seq || 0);
   });
   if(!words.length) return list;

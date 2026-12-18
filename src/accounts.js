@@ -130,20 +130,48 @@ async function renderAccounts(){
   var ls = leaderStat();
   var ts = teacherStat();
 
-  // 还没建号的队长 / 生活老师
-  var covered = {};
+  // 还没建号的队长 / 生活老师；以及「名单里是队长、账号却还是生活老师/工作人员」的人
+  var coveredL = {}, coveredT = {}, fixMap = {}, fixList = [];
   accs.forEach(function(a){
-    if(a.bind_key) covered[a.bind_key] = 1;
-    if(a.role === "leader" || a.role === "teacher") covered[a.name] = 1;
+    if(a.role === "leader"){
+      if(a.bind_key) coveredL[a.bind_key] = 1;
+      coveredL[a.name] = 1;
+    }
+    if(a.role === "teacher"){
+      if(a.bind_key) coveredT[a.bind_key] = 1;
+      coveredT[a.name] = 1;
+    }
   });
-  var missing = ls.order.filter(function(n){ return !covered[n]; });
-  var missT = ts.order.filter(function(n){ return !covered[n]; });
+  ls.order.forEach(function(n){
+    if(coveredL[n]) return;
+    var hit = null;
+    for(var i = 0; i < accs.length; i++){
+      var a = accs[i];
+      if(!a || a.role === "leader" || a.role === "admin" || a.active === false) continue;
+      if(String(a.id) === n || String(a.name || "").trim() === n || String(a.bind_key || "").trim() === n){ hit = a; break; }
+    }
+    if(hit){
+      fixMap[n] = 1;
+      fixList.push({ name: n, acc: hit, kids: ls.map[n].kids, rooms: Object.keys(ls.map[n].rooms).length });
+    }
+  });
+  var missing = ls.order.filter(function(n){ return !coveredL[n] && !fixMap[n]; });
+  var missT = ts.order.filter(function(n){ return !coveredT[n] && !fixMap[n]; });
 
   var html = '<div class="hd"><div><h2>账号与权限</h2><p>登录名就是人名，密码由本人第一次登录时自己设</p></div>' +
     '<button class="btn primary sm2" id="acNew">+ 新建账号</button></div>';
 
   if(ACCT.err) html += '<div class="note bad">账号读不出来：' + esc(ACCT.err) + "（检查网络后刷新）</div>";
 
+  if(fixList.length){
+    html += '<div class="note" style="margin-bottom:12px"><b>有 ' + fixList.length + " 位名单里的队长，账号角色还是其他身份</b><br>" +
+      fixList.map(function(x){
+        return esc(x.name) + "（现在是" + (x.acc.role === "teacher" ? "生活老师" : (x.acc.role === "staff" ? "工作人员" : "其他账号")) +
+          "，" + x.kids + " 人 / " + x.rooms + " 间房）";
+      }).join("、") +
+      '<div class="bar" style="margin-top:10px"><button class="btn primary sm2" id="acFixRoles">一键改为队长权限</button></div>' +
+      '<p class="hint" style="margin:8px 0 0">会把角色改成队长、绑定到本人，并勾上「本队查房」+「撤销登记」；不改密码、不动已有记录。</p></div>';
+  }
   if(missing.length){
     html += '<div class="note" style="margin-bottom:12px"><b>有 ' + missing.length + " 位队长还没账号</b><br>" +
       missing.map(function(n){
@@ -220,6 +248,7 @@ function wireAccounts(){
   if($("acNew")) $("acNew").onclick = function(){ openAccountForm(null); };
   if($("acBulk")) $("acBulk").onclick = bulkCreateLeaders;
   if($("acBulkT")) $("acBulkT").onclick = bulkCreateTeachers;
+  if($("acFixRoles")) $("acFixRoles").onclick = fixLeaderRolesUI;
   box.onclick = function(e){
     var t = e.target;
     if(!t || !t.getAttribute) return;
@@ -450,6 +479,55 @@ async function delAccount(acc){
   }catch(e){ toast("删除失败：" + (e.message || "网络异常"), "bad"); }
 }
 
+/* ---------- 名单里的队长 → 账号角色/权限同步（迭代 51） ----------
+   名单（fy_members.leader_name）是队长身份的唯一依据：本期是队长的人，如果之前建过生活老师/工作人员账号，
+   自动把角色改成 leader、绑定本人，并补上队长默认权限（本队查房 + 撤销登记）。
+   只升级、不降级；admin 不动；停用账号不动。返回本次升级的姓名数组。 */
+async function syncLeaderRolesFromRoster(who){
+  var leaders = [];
+  (DB.members || []).forEach(function(m){
+    var n = String(m.leader_name || "").trim();
+    if(n && leaders.indexOf(n) < 0) leaders.push(n);
+  });
+  if(!leaders.length) return [];
+  var accs = [];
+  try{ accs = await sel("fy_accounts") || []; }catch(e){ return []; }
+  var done = [];
+  for(var i = 0; i < leaders.length; i++){
+    var n = leaders[i], a = null;
+    for(var j = 0; j < accs.length; j++){
+      var x = accs[j];
+      if(!x) continue;
+      if(String(x.id) === n || String(x.name || "").trim() === n || String(x.bind_key || "").trim() === n){ a = x; break; }
+    }
+    if(!a || a.role === "leader" || a.role === "admin" || a.active === false) continue;
+    try{
+      await TB("fy_accounts").update({ role: "leader", bind_key: n }).eq("id", a.id);
+      var oldPerms = [];
+      try{ oldPerms = (await sel("fy_perms", "account_id", a.id) || []).map(function(r){ return r.perm_key; }); }catch(e){}
+      var keys = oldPerms.slice();
+      ["check.own", "record.undo"].forEach(function(k){ if(keys.indexOf(k) < 0) keys.push(k); });
+      await savePerms(a.id, keys);
+      await audit("account.roleSync", a.id,
+        { role: a.role, bind: a.bind_key || null, perms: oldPerms },
+        { role: "leader", bind: n, perms: keys, by: who || "名单同步" });
+      a.role = "leader"; a.bind_key = n;
+      done.push(n);
+    }catch(e){ /* 单个失败不影响其他人，账号页会再次提示 */ }
+  }
+  return done;
+}
+async function fixLeaderRolesUI(){
+  var btn = $("acFixRoles");
+  if(btn){ btn.disabled = true; btn.textContent = "正在改…"; }
+  try{
+    var done = await syncLeaderRolesFromRoster((auth.me && auth.me.name) || "管理员");
+    if(done.length) toast("已改为队长权限：" + done.join("、"), "ok");
+    else toast("没有需要改的队长账号", "");
+  }catch(e){ toast("同步失败：" + (e.message || "网络异常"), "bad"); }
+  await renderAccounts();
+}
+
 /* ---------- 一键给队长建号 ---------- */
 async function bulkCreateLeaders(){
   var ls = leaderStat();
@@ -548,6 +626,7 @@ var AUD_ACT = {
   "account.delete": "删账号",
   "account.bulk": "批量建号",
   "account.bulkTeacher": "批量建生活老师",
+  "account.roleSync": "同步队长角色",
   "arrive.set": "登记报到",
   "arrive.clear": "清空报到状态",
   "check.clear": "清空记录",
