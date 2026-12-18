@@ -769,6 +769,18 @@ async function commitRichSync(){
     var roomByNo = {};
     DB.rooms.forEach(function(r){ roomByNo[String(r.room_no)] = r; });
     var updates = 0, added = 0, roomsUpd = 0, roomsAdd = 0;
+    /* 迭代 49：新增营员的序号必须从「本期已有 + 本次已分配」里往后排。
+       原写法每新增一个都重新遍历 DB.members（新增行又没放回 DB.members），
+       每次算出来都是 seq=1 / id=<期>-001；逐个 insert 时第一个成功、其余 409，
+       而 SDK 不抛异常被静默吞掉 → 空期一次导入 122 人只剩 1 个。 */
+    var usedSeq = {};
+    DB.members.forEach(function(x){ if(x.seq) usedSeq[x.seq] = 1; });
+    var nextSeq = 1;
+    function takeSeq(){
+      while(usedSeq[nextSeq]) nextSeq++;
+      var sq = nextSeq; usedSeq[sq] = 1; nextSeq++;
+      return sq;
+    }
     for(var i = 0; i < R.rows.length; i++){
       var rec = R.rows[i];
       /* 1) 房间：缺了就补建，有电话/老师/楼阁不一样就更新；不删任何房间 */
@@ -812,9 +824,7 @@ async function commitRichSync(){
         await TB("fy_members").update(patch).eq("id", m.id);
         updates++;
       }else{
-        var used = {};
-        DB.members.forEach(function(x){ if(x.seq) used[x.seq] = 1; });
-        var seq = 1; while(used[seq]) seq++;
+        var seq = takeSeq();
         var nm = {
           id: PERIOD.id + "-" + pad3(seq), period_id: PERIOD.id, seq: seq, name: rec.name,
           gender: rec.gender || null, age: rec.age,
@@ -823,6 +833,7 @@ async function commitRichSync(){
           teacher_name: rec.teacher_name, leader_name: "", code: null, extra: rec.extra, deleted: false
         };
         await insertRows("fy_members", [nm]);
+        DB.members.push(nm);
         byName[rec.name] = nm; added++;
       }
     }
