@@ -552,7 +552,7 @@ function handleFile(f){
       var wb = XLSX.read(new Uint8Array(fr.result), { type: "array" });
       var ws = wb.Sheets[wb.SheetNames[0]];
       var arr = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false, blankrows: false });
-      parseSheet(arr);
+      parseSheet(arr, ws);
     }catch(e){
       $("impBody").innerHTML = '<div class="note bad">这个文件读不了：' + esc(e.message || "格式不支持") +
         "<br>建议用 Excel 另存为 .xlsx 再试。</div>";
@@ -569,9 +569,12 @@ function handleFile(f){
    · 只更新基础字段 + 把其余列存进 fy_members.extra（JSON）
    绝不删除或软删任何查房 / 报到 / 换房 / 房间问题 / 住宿记录
    ============================================================ */
+/* 迭代 50：宽表也认「队长」列（营员队长 / 带队队长 / 队长 / 带队 / 队长姓名 …），
+   写进基础字段 leader_name（不再当扩展字段丢掉）。队长账号按 leader_name 分孩子，必须有这一列。 */
 var RICH_HEAD = {
   "营员姓名": "name", "性别": "gender", "年龄": "age", "楼阁": "house", "房号": "room",
   "生活老师": "teacher", "生活老师联系方式": "teacher_phone", "房间": "room_type",
+  "营员队长": "leader", "带队队长": "leader", "队长": "leader", "队长姓名": "leader", "带队": "leader",
   "营种": "camp_type", "是否住宿": "stay_flag", "订单号": "order_no", "营员马甲": "vest",
   "出生日期": "birth", "证件号": "id_no", "证件类型": "id_type",
   "身高": "height", "鞋码": "shoe", "滑雪类型": "ski_type", "滑雪等级": "ski_level",
@@ -580,16 +583,24 @@ var RICH_HEAD = {
   "药物过敏": "allergy", "营员同屋备注": "room_note", "营员滑雪同组备注": "ski_note",
   "营员其它备注": "other_note", "订单备注": "order_note", "教练": "coach", "教练联系方式": "coach_phone"
 };
-var RICH_CORE = ["name", "gender", "age", "house", "room", "teacher", "teacher_phone"];
-var RICH_LABEL = { name: "姓名", gender: "性别", age: "年龄", house: "楼阁", room: "房号", teacher: "生活老师", teacher_phone: "生活老师联系方式" };
+var RICH_CORE = ["name", "gender", "age", "house", "room", "teacher", "teacher_phone", "leader"];
+var RICH_LABEL = { name: "姓名", gender: "性别", age: "年龄", house: "楼阁", room: "房号", teacher: "生活老师", teacher_phone: "生活老师联系方式", leader: "队长" };
 function cleanCell(v){ return String(v == null ? "" : v).replace(/[\r\n]+/g, " ").replace(/[\s\u3000]+/g, " ").trim(); }
+/* 宽表表头 → 字段 key：先精确匹配；队长列再兜底兼容各种写法（「队长」「所属队长」「营员带队队长」…），
+   带电话 / 联系 / 手机的列不算（避免「队长联系方式」被当成队长姓名） */
+function richHeadKey(v){
+  if(v in RICH_HEAD) return RICH_HEAD[v];
+  if(/队长|带队/.test(v) && !/电话|联系|手机|号码/.test(v)) return "leader";
+  return null;
+}
 function richHeadRow(arr){
   for(var i = 0; i < Math.min(arr.length, 12); i++){
     var row = arr[i] || [], map = {};
     row.forEach(function(h, idx){
       var v = normHead(h);
-      if(!v || !(v in RICH_HEAD)) return;
-      var k = RICH_HEAD[v];
+      if(!v) return;
+      var k = richHeadKey(v);
+      if(!k) return;
       if(!(k in map)) map[k] = idx;
     });
     if(map.name != null && map.room != null && map.teacher != null &&
@@ -611,8 +622,19 @@ function normBirth(v){
   if(!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y.length === 4)) return t;
   return y + "-" + (mo < 10 ? "0" : "") + mo + "-" + (d < 10 ? "0" : "") + d;
 }
-function parseRichSheet(arr, heads){
+function parseRichSheet(arr, heads, ws){
   var map = heads.map, rows = [], dups = [], seen = {}, skipped = 0, stayNote = [];
+  /* 迭代 50：队长列常用合并单元格（一位队长带多行），sheet_to_json 只在合并区第一行留值。
+     这里按合并范围把队长名补到同一合并区的每一行；只对「队长」列生效，别的列不动。 */
+  var leadFill = {};
+  if(ws && ws["!merges"] && map.leader != null && /^A1(:|$)/.test(String(ws["!ref"] || "A1"))){
+    ws["!merges"].forEach(function(mg){
+      if(!mg || !mg.s || !mg.e || mg.s.c !== map.leader || mg.e.c !== map.leader) return;
+      var lv = cleanCell(((arr[mg.s.r] || []))[map.leader]);
+      if(!lv) return;
+      for(var rr = mg.s.r; rr <= mg.e.r; rr++) leadFill[rr] = lv;
+    });
+  }
   for(var r = heads.headIdx + 1; r < arr.length; r++){
     var row = arr[r] || [];
     var name = cleanCell(map.name != null ? row[map.name] : "").replace(/[\s\u3000]/g, "");
@@ -642,6 +664,8 @@ function parseRichSheet(arr, heads){
     if(stayFlag && /不住宿/.test(stayFlag) && roomNo && !noStay){
       stayNote.push(name + "（第 " + (r + 1) + " 行：是否住宿写「不住宿」，但房号填了 " + roomNo + "，按房号优先算「住宿」）");
     }
+    var leadRaw = cleanCell(map.leader != null ? row[map.leader] : "");
+    if(!leadRaw && leadFill[r]) leadRaw = leadFill[r];
     var rec = {
       row: r + 1, name: name,
       gender: g === "男" || g === "女" ? g : "",
@@ -651,6 +675,7 @@ function parseRichSheet(arr, heads){
       room_raw: rawRoom,
       teacher_name: cleanCell(map.teacher != null ? row[map.teacher] : "") || null,
       teacher_phone: cleanCell(map.teacher_phone != null ? row[map.teacher_phone] : "") || null,
+      leader_name: leadRaw || null,
       extra: extra, noStay: noStay
     };
     seen[name] = rec; rows.push(rec);
@@ -676,6 +701,7 @@ function parseRichSheet(arr, heads){
       if(String(m.room_no || "") !== String(rec.room_no || "")) diffs.push("房号");
       if(String(m.house || "") !== String(rec.house || "")) diffs.push("楼阁");
       if(String(m.teacher_name || "") !== String(rec.teacher_name || "")) diffs.push("生活老师");
+      if(rec.leader_name && String(m.leader_name || "") !== String(rec.leader_name)) diffs.push("队长");
       rec.diffs = diffs;
       if(diffs.length) changed++;
     }else{
@@ -718,9 +744,20 @@ function renderRichPreview(){
       (R.extraChanged ? '<span class="tag b">补充扩展字段 ' + R.extraChanged + " 人</span>" : "") +
     "</div>" +
     '<div class="note ok" style="margin-top:12px"><b>安全保护：只更新 / 补充，不删除任何记录</b><br>' +
-      "· 保留现有 " + DB.members.length + " 人的营员编号、序号、识别码、队长、住宿区间<br>" +
+      "· 保留现有 " + DB.members.length + " 人的营员编号、序号、识别码、住宿区间<br>" +
+      (R.map.leader != null
+        ? "· 表里有「队长」列：该格有名字就更新成表里的队长，空白不覆盖现有队长<br>"
+        : "· <b>本表没识别到「队长」列</b>（表头要有「营员队长 / 带队队长 / 队长」），导入后队长会留空<br>") +
       "· 不删除、不软删任何查房记录、报到记录、换房流水、房间问题、房间<br>" +
       "· 分房表多出来的列存入成员扩展档案（默认只存档，不在查房进度/导出里新增或减少列）</div>";
+  if(R.map.leader != null){
+    var leadVals = [], leadN = 0;
+    R.rows.forEach(function(r){ if(r.leader_name){ leadN++; if(leadVals.indexOf(r.leader_name) < 0) leadVals.push(r.leader_name); } });
+    html += leadN
+      ? '<div class="note ok" style="margin-top:10px"><b>队长列：</b>表里 ' + leadN + " / " + R.rows.length + " 人有队长，共 " + leadVals.length +
+        " 位：" + esc(leadVals.slice(0, 12).join("、")) + (leadVals.length > 12 ? " 等" : "") + "</div>"
+      : '<div class="note bad" style="margin-top:10px"><b>识别到「队长」列，但这一列整列都是空的</b>，导入后孩子会没有队长；请检查表格最后一列是否填了名字。</div>';
+  }
   if(R.dups.length){
     html += '<div class="note" style="margin-top:10px"><b>重复行已按一人处理（' + R.dups.length + " 处）：</b><br>" +
       R.dups.map(function(d){ return esc(d.name) + "：第 " + d.first + " 行与第 " + d.dup + " 行重复，取第 " + d.first + " 行"; }).join("<br>") + "</div>";
@@ -738,14 +775,14 @@ function renderRichPreview(){
       return '<span class="tag' + (d && d.sens ? " bad" : " b") + '">' + esc(d ? d.label : k) + "</span>";
     }).join("") + "</div></div>";
   html += '<div class="tblwrap" style="margin-top:12px;max-height:340px;overflow:auto"><table><thead><tr>' +
-    "<th>结果</th><th>姓名</th><th>性别</th><th>年龄</th><th>楼阁</th><th>房号</th><th>生活老师</th><th>扩展字段</th><th>说明</th>" +
+    "<th>结果</th><th>姓名</th><th>性别</th><th>年龄</th><th>楼阁</th><th>房号</th><th>生活老师</th><th>队长</th><th>扩展字段</th><th>说明</th>" +
     "</tr></thead><tbody>";
   R.rows.forEach(function(r){
     var exN = Object.keys(r.extra).filter(function(k){ return r.extra[k]; }).length;
     html += "<tr><td>" + (r.matchId ? '<span class="tag ok">匹配</span>' : '<span class="tag warn">新增</span>') + "</td><td>" +
       esc(r.name) + "</td><td>" + esc(r.gender || "—") + "</td><td>" + esc(r.age == null ? "—" : r.age) + "</td><td>" +
       esc(r.house || (r.noStay ? NOSTAY : "—")) + "</td><td>" + esc(r.room_no || "—") + "</td><td>" +
-      esc(r.teacher_name || "—") + "</td><td>" + exN + " 项</td><td>" +
+      esc(r.teacher_name || "—") + "</td><td>" + esc(r.leader_name || "—") + "</td><td>" + exN + " 项</td><td>" +
       (r.diffs.length ? "基础字段改：" + esc(r.diffs.join("/")) : (r.matchId ? (r.extraChanged ? "只补扩展字段" : "无变化") : "新建成员")) +
       "</td></tr>";
   });
@@ -821,7 +858,10 @@ async function commitRichSync(){
           teacher_name: rec.teacher_name || m.teacher_name || null,
           extra: ex
         };
+        /* 迭代 50：表里「队长」格有名字才覆盖；空白保留现有队长（不把手工设的冲掉） */
+        if(rec.leader_name) patch.leader_name = rec.leader_name;
         await TB("fy_members").update(patch).eq("id", m.id);
+        if(rec.leader_name) m.leader_name = rec.leader_name;
         updates++;
       }else{
         var seq = takeSeq();
@@ -830,7 +870,7 @@ async function commitRichSync(){
           gender: rec.gender || null, age: rec.age,
           room_id: (!rec.noStay && rec.room_no) ? (PERIOD.id + "-" + rec.room_no) : null,
           room_no: rec.noStay ? NOSTAY : rec.room_no, house: rec.noStay ? null : rec.house,
-          teacher_name: rec.teacher_name, leader_name: "", code: null, extra: rec.extra, deleted: false
+          teacher_name: rec.teacher_name, leader_name: rec.leader_name || "", code: null, extra: rec.extra, deleted: false
         };
         await insertRows("fy_members", [nm]);
         DB.members.push(nm);
@@ -880,7 +920,7 @@ async function commitRichSync(){
       (roomsUpd ? "，更新房间 " + roomsUpd + " 间" : "") + (roomsAdd ? "，新增房间 " + roomsAdd + " 间" : "") +
       (stUp ? "，同步老师电话 " + stUp + " 个" : "") +
       "。<br><b>没有删除或软删任何查房记录、报到记录、换房流水、房间问题。</b><br>" +
-      "营员的编号、识别码、队长都保持原样。</div>" +
+      "营员的编号、识别码保持原样；队长按表里的「队长」列更新（空白格不覆盖）。</div>" +
       '<div class="bar"><button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'mentor_rooms\')">去设「导师房间查询」字段</button>' +
       '<button class="btn sm" onclick="goTab(\'progress\')">看查房进度</button></div>';
     toast("安全同步完成", "ok");
@@ -890,9 +930,9 @@ async function commitRichSync(){
   }
 }
 
-function parseSheet(arr){
+function parseSheet(arr, ws){
   var rh = richHeadRow(arr);
-  if(rh){ parseRichSheet(arr, rh); return; }
+  if(rh){ parseRichSheet(arr, rh, ws); return; }
   var headIdx = -1, map = null;
   for(var i = 0; i < Math.min(arr.length, 12); i++){
     var m = mapHeads(arr[i] || []);
