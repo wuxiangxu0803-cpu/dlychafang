@@ -445,7 +445,11 @@ async function insertRows(table, rows){
   if(!rows || !rows.length) return 0;
   var step = 40;
   for(var i = 0; i < rows.length; i += step){
-    await TB(table).insert(rows.slice(i, i + step));
+    var res = await TB(table).insert(rows.slice(i, i + step));
+    /* 迭代 49：SDK 遇到 409/400 不抛异常，只把错误放在返回值里；
+       原写法不看返回值，插入失败被当成成功（导入 122 人实际只进 1 人）。 */
+    if(res && res.error) throw new Error((res.error && res.error.message) || "数据写入失败");
+    if(res && res.success === false) throw new Error((res.error && res.error.message) || "数据写入失败");
   }
   return rows.length;
 }
