@@ -584,7 +584,10 @@ var RICH_HEAD = {
   "监护人姓名": "guardian", "营员手机号": "kid_phone", "监护人有效证件号": "guardian_id",
   "孩子的参营经历": "experience", "营员性格": "personality", "饮食禁忌": "diet",
   "药物过敏": "allergy", "营员同屋备注": "room_note", "营员滑雪同组备注": "ski_note",
-  "营员其它备注": "other_note", "订单备注": "order_note", "教练": "coach", "教练联系方式": "coach_phone"
+  "营员其它备注": "other_note", "订单备注": "order_note", "教练": "coach",
+  "教练联系方式": "coach_phone", "教练电话": "coach_phone", "教练手机号": "coach_phone",
+  "教练手机": "coach_phone", "教练联系电话": "coach_phone", "带队教练电话": "coach_phone",
+  "带队教练联系方式": "coach_phone"
 };
 var RICH_CORE = ["name", "gender", "age", "house", "room", "teacher", "teacher_phone", "leader"];
 var RICH_LABEL = { name: "姓名", gender: "性别", age: "年龄", house: "楼阁", room: "房号", teacher: "生活老师", teacher_phone: "生活老师联系方式", leader: "队长" };
@@ -594,6 +597,9 @@ function cleanCell(v){ return String(v == null ? "" : v).replace(/[\r\n]+/g, " "
 function richHeadKey(v){
   if(v in RICH_HEAD) return RICH_HEAD[v];
   if(/队长|带队/.test(v) && !/电话|联系|手机|号码/.test(v)) return "leader";
+  /* 迭代 52：教练电话列兼容各种写法（「教练电话」「教练联系方式（必填）」「教练手机号」…），
+     带电话 / 联系 / 手机 / 号码且指教练的列归 coach_phone；营员手机号 / 生活老师电话 / 队长电话不误判 */
+  if(/教练/.test(v) && /电话|联系|手机|号码/.test(v) && !/营员|孩子|家长|监护人|老师|辅导员|队长/.test(v)) return "coach_phone";
   /* 迭代 51：生活老师电话列兼容各种写法（「生活老师电话」「老师联系电话」「生活老师联系方式（必填）」…），
      带电话 / 联系 / 手机 / 号码且指老师的列归 teacher_phone；营员手机号 / 教练联系方式 / 队长电话不误判 */
   if(/老师|辅导员/.test(v) && /电话|联系|手机|号码/.test(v) && !/营员|孩子|家长|监护人|教练|队长/.test(v)) return "teacher_phone";
@@ -611,6 +617,27 @@ function richHeadRow(arr){
     });
     if(map.name != null && map.room != null && map.teacher != null &&
        (map.room_type != null || map.camp_type != null || map.vest != null || map.coach != null)){
+      /* 迭代 52：生活老师 / 教练 的电话列如果表头是合并单元格（右半格为空）或只写「联系方式 / 电话 / 手机号」，
+         按「就在姓名列右边一列」补齐（只补未被别的字段占用的紧邻列，且该列下面确实有数据） */
+      ["teacher", "coach"].forEach(function(k){
+        if(map[k] == null || map[k + "_phone"] != null) return;
+        var ci = map[k] + 1;
+        if(ci >= row.length) return;
+        var used = false;
+        Object.keys(map).forEach(function(kk){ if(map[kk] === ci) used = true; });
+        if(used) return;
+        var hv = normHead(row[ci]);
+        var looksPhone = /电话|联系|手机|号码/.test(hv);
+        var hasVal = false, phoneLike = false;
+        for(var rr = i + 1; rr < Math.min(arr.length, i + 80); rr++){
+          var cv = cleanCell((arr[rr] || [])[ci]);
+          if(!cv) continue;
+          hasVal = true;
+          if(/\d{7,}/.test(cv.replace(/\D/g, ""))){ phoneLike = true; break; }
+        }
+        /* 标题明确写电话类，或标题为空（合并表头右半格）但这一列下面是一串手机号 */
+        if(hasVal && (looksPhone || (!hv && phoneLike))) map[k + "_phone"] = ci;
+      });
       return { headIdx: i, map: map };
     }
   }
@@ -757,6 +784,9 @@ function renderRichPreview(){
       (R.map.teacher_phone != null
         ? "· 表里有「生活老师联系方式」列：同步时更新房间电话，并写入工资查询的联系方式<br>"
         : "· <b>本表没识别到「生活老师联系方式」列</b>（表头要有「生活老师联系方式 / 生活老师电话 / 老师电话」），工资查询里老师联系方式会为空<br>") +
+      (R.map.coach_phone != null
+        ? "· 表里有「教练联系方式」列：同步后查房页 / 导师房间查询会自动带出教练电话（可点击拨号）<br>"
+        : "· <b>本表没识别到「教练联系方式」列</b>（表头要有「教练联系方式 / 教练电话 / 教练手机号」，或紧跟在「教练」列右边），查房页教练电话会为空<br>") +
       "· 不删除、不软删任何查房记录、报到记录、换房流水、房间问题、房间<br>" +
       "· 分房表多出来的列存入成员扩展档案（默认只存档，不在查房进度/导出里新增或减少列）</div>";
   if(R.map.leader != null){
