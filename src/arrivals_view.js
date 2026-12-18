@@ -6,18 +6,19 @@
      · 队长端「报到」tab：只读，看自己房间的孩子到没到
    ============================================================ */
 
-/* ---------- 房间与人员（口径和查房一致：房内众数归口） ---------- */
+/* ---------- 房间与人员（口径和查房一致：房内众数归口） ----------
+   迭代 53：按「楼阁 + 房号」分组（飞龙101 / 银龙101 / 玉龙101 是 3 间房） */
 function roomsOfTeacher(name){
   var want = String(name || "").trim(), map = {}, order = [];
   DB.members.forEach(function(m){
     if(String(m.teacher_name || "").trim() !== want) return;
-    var no = String(m.room_no || "未分房");
-    if(!map[no]){ map[no] = { no: no, house: m.house || "", floor: m.floor || 0, kids: [] }; order.push(no); }
-    map[no].kids.push(m);
+    var k = roomKeyOf(m), p = roomKeyParts(k);
+    if(!map[k]){ map[k] = { key: k, no: p.no, house: p.house, floor: 0, kids: [] }; order.push(k); }
+    map[k].kids.push(m);
   });
   order.sort(function(a, b){ return cmpRoom(map[a], map[b]); });
-  return order.map(function(no){
-    var r = map[no];
+  return order.map(function(k){
+    var r = map[k];
     r.kids.sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
     r.teacher = want;
     r.leader = modeOf(r.kids, "leader_name") || "未挂队长";
@@ -39,9 +40,11 @@ function roomsAll(){
   DB.members.forEach(function(m){
     var raw = String(m.room_no || "未分房");
     var ns = isNoStay(m) || isNoStayRoom(raw);
-    var no = ns ? nsRoomKey(m.teacher_name) : raw;
-    if(!map[no]){ map[no] = { no: no, house: ns ? "" : (m.house || ""), kids: [], ns: ns }; order.push(no); }
-    map[no].kids.push(m);
+    /* 迭代 53：真实房间的键 = 楼阁|房号；不住宿仍按老师拆开 */
+    var k = ns ? nsRoomKey(m.teacher_name) : roomKeyOf(m);
+    var p = roomKeyParts(k);
+    if(!map[k]){ map[k] = { key: k, no: ns ? k : p.no, house: ns ? "" : p.house, kids: [], ns: ns }; order.push(k); }
+    map[k].kids.push(m);
   });
   order.sort(function(a, b){
     var na = isNsRoomKey(a), nb = isNsRoomKey(b);
@@ -49,8 +52,8 @@ function roomsAll(){
     if(na && nb) return String(a).localeCompare(String(b), "zh");
     return cmpRoom(map[a], map[b]);
   });
-  return order.map(function(no){
-    var r = map[no];
+  return order.map(function(k){
+    var r = map[k];
     r.kids.sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
     r.teacher = modeOf(r.kids, "teacher_name") || "未分配";
     r.leader = modeOf(r.kids, "leader_name") || "未挂队长";
@@ -66,9 +69,10 @@ function roomsAll(){
   });
 }
 
-function roomByNo(no){
-  var want = String(no || "").trim(), list = roomsAll();
-  for(var i = 0; i < list.length; i++) if(list[i].no === want) return list[i];
+/* 按房间键（楼阁|房号 / 不住宿#老师）取房间 */
+function arRoomByKey(key){
+  var want = String(key || "").trim(), list = roomsAll();
+  for(var i = 0; i < list.length; i++) if(list[i].key === want) return list[i];
   return null;
 }
 function roomsUnder(key, val){
@@ -373,10 +377,10 @@ function renderTeacher(){
       return !a || a.status !== "arrived";
     });
     if(left.length){
-      html += '<button class="tall" data-room="' + esc(r.no) + '">本房还剩 ' + left.length +
+      html += '<button class="tall" data-room="' + esc(r.key) + '">本房还剩 ' + left.length +
         " 人 · 全部标记已到达</button>";
     }else{
-      html += '<button class="tall done" data-room="' + esc(r.no) + '">' + esc(r.label) + " 全部到齐</button>";
+      html += '<button class="tall done" data-room="' + esc(r.key) + '">' + esc(r.label) + " 全部到齐</button>";
     }
     html += "</div>";
   });
@@ -415,9 +419,9 @@ function renderTeacherRooms(){
 }
 
 /* ---------- 整房一键：也要过「是不是自己名下」 ---------- */
-async function tMarkRoom(no){
+async function tMarkRoom(key){
   var room = null;
-  T.rooms.forEach(function(r){ if(String(r.no) === String(no)) room = r; });
+  T.rooms.forEach(function(r){ if(String(r.key) === String(key)) room = r; });
   if(!room) return;
   var left = room.kids.filter(function(m){
     var a = DB.arrivals[m.id];
@@ -649,11 +653,12 @@ function viewArrivals(){
 }
 
 function roomCount(){
+  /* 迭代 53：按「楼阁|房号」去重——同房号不同楼阁是不同房间 */
   var s = {};
   DB.members.forEach(function(m){
     var no = String(m.room_no || "");
     if(isNoStay(m) || isNoStayRoom(no)) return;   /* 不住宿不是真房间，不算进「几间房」 */
-    s[no] = 1;
+    s[roomKeyOf(m)] = 1;
   });
   return Object.keys(s).length;
 }
@@ -778,7 +783,7 @@ function paintLeaders(){
       var rp = leadPill(r.s);
       var names = r.missing.slice(0, 3).map(function(k){ return k.name; }).join("、");
       if(r.missing.length > 3) names += " 等 " + r.missing.length + " 人";
-      html += '<tr class="rrow" data-room="' + esc(r.no) + '"><td>' + esc(r.label) + "</td>" +
+      html += '<tr class="rrow" data-room="' + esc(r.key) + '"><td>' + esc(r.label) + "</td>" +
         "<td>" + esc(r.teacher || "—") + "</td>" +
         '<td class="num">' + r.s.total + "</td>" +
         '<td class="num"' + (r.s.arrived === r.s.total ? ' style="color:var(--ok)"' : "") + ">" +
@@ -860,7 +865,7 @@ function paintMissing(){
       pill = '<span class="pill warn">未到</span>';
       sub = a.etaDate ? '<div style="font-size:11px;color:var(--warn)">预计 ' + etaText(a) + "</div>" : "";
     }
-    html += '<tr data-room="' + esc(x.m.room_no) + '" style="cursor:pointer"><td><b>' + esc(x.m.name) + "</b>" +
+    html += '<tr data-room="' + esc(roomKeyOf(x.m)) + '" style="cursor:pointer"><td><b>' + esc(x.m.name) + "</b>" +
       '<div style="font-size:11px;color:var(--faint)">' + esc(x.m.code || "") + "</div></td>" +
       "<td>" + esc(roomName(x.m.room_no, x.m.house)) + "</td>" +
       "<td>" + esc(x.m.teacher_name || "—") + "</td>" +
@@ -890,7 +895,7 @@ function paintRooms(){
   rows.forEach(function(r){
     var s = r.s;
     var pct = s.total ? Math.round(s.arrived / s.total * 100) : 0;
-    html += '<tr data-room="' + esc(r.no) + '"><td><b>' + esc(r.label) + "</b></td>" +
+    html += '<tr data-room="' + esc(r.key) + '"><td><b>' + esc(r.label) + "</b></td>" +
       "<td>" + esc(r.teacher || "—") + "</td>" +
       '<td style="color:var(--sub)">' + esc(r.leader || "—") + "</td>" +
       '<td class="num">' + s.total + "</td>" +
@@ -952,7 +957,7 @@ function adKidWide(m){
   }
   if(a && a.byName) bits.push(a.byName + " 登记 · " + relText(a.firstAt || a.atTime));
 
-  return '<div class="ardk dkc" data-room="' + esc(m.room_no) + '" title="点一行看这间房">' +
+  return '<div class="ardk dkc" data-room="' + esc(roomKeyOf(m)) + '" title="点一行看这间房">' +
     '<div class="ardk1"><b>' + esc(m.name) + "</b><span>" + esc(m.code || "") +
       (m.gender ? " · " + esc(m.gender) : "") + (m.age ? " · " + esc(m.age) + " 岁" : "") + "</span></div>" +
     adPill(m) +
@@ -1017,7 +1022,7 @@ function adRateHtml(){
   html += '<table><thead><tr><th>房间</th><th>生活老师</th><th>已到</th><th>进度</th></tr></thead><tbody>';
   rows.forEach(function(r){
     var pct = r.s.rate;
-    html += '<tr data-room="' + esc(r.no) + '"><td><b>' + esc(r.label) + "</b></td>" +
+    html += '<tr data-room="' + esc(r.key) + '"><td><b>' + esc(r.label) + "</b></td>" +
       "<td>" + esc(r.teacher || "—") + "</td>" +
       '<td class="num">' + r.s.arrived + " / " + r.s.total + "</td>" +
       '<td><span class="mini' + (pct === 100 ? " full" : "") + '"><i style="width:' + pct + '%"></i></span>' +
@@ -1038,7 +1043,7 @@ var STAT_META = {
 };
 
 function adRoomHtml(no){
-  var r = roomByNo(no);
+  var r = arRoomByKey(no);
   if(!r) return '<div class="empty">没找到 ' + esc(isNsRoomKey(no) ? NOSTAY : roomLabel(no)) + "</div>";
   var cnt = {};
   r.kids.forEach(function(m){
@@ -1077,7 +1082,7 @@ function adGroupHtml(kind, name){
     /* 生活老师自己的明细里，「不住宿（我自己）」就直接写「不住宿」；队长 / 房间明细里带上老师名区分 */
     var rlbl = (r.ns && kind === "teacher") ? NOSTAY : r.label;
     html += '<div class="aroom">' +
-      '<div class="arh" data-room="' + esc(r.no) + '"><b>' + esc(rlbl) + "</b>" +
+      '<div class="arh" data-room="' + esc(r.key) + '"><b>' + esc(rlbl) + "</b>" +
         (kind === "leader" && !r.ns ? '<span class="lmeta">生活老师 ' + esc(r.teacher || "—") + "</span>" : "") +
         '<span class="sp"></span>' +
         '<span class="pill ' + rp.cls + '">' + rp.txt + "</span>" +
@@ -1096,8 +1101,8 @@ function paintADetail(){
 
   var title = "", sub = "", body = "";
   if(top.kind === "room"){
-    var r = roomByNo(top.no);
-    title = r ? (r.ns ? r.label : roomNameF(r.no, r.house)) : (isNsRoomKey(top.no) ? NOSTAY : roomLabel(top.no));
+    var r = arRoomByKey(top.no);
+    title = r ? (r.ns ? r.label : roomNameF(r.no, r.house)) : roomKeyLabel(top.no);
     sub = r ? r.kids.length + " 人" : "";
     body = adRoomHtml(top.no);
   }else if(top.kind === "teacher"){

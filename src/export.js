@@ -43,7 +43,7 @@ function expRows(k, D){
     var map = {};
     D.checks.forEach(function(c){ map[c.member_id + "|" + dOnly(c.day)] = c; });
     var rows = DB.members.map(function(m, i){
-      var t = roomMeta(m.room_no);
+      var t = roomMeta(roomKeyOf(m));
       var row = [i + 1, m.id, m.name, m.code || "", m.gender || "", m.age == null ? "" : m.age,
         m.house || "", m.room_no || "", (t && t.teacher_name) || m.teacher_name || "", m.leader_name || ""];
       days.forEach(function(d){
@@ -64,9 +64,10 @@ function expRows(k, D){
       return roomNoCmp(a.room_no, b.room_no);
     });
     var rows2 = list.map(function(x){
-      var t = roomMeta(x.room_no);
-      return [dOnly(x.day), x.house || (t && t.house) || "", String(x.room_no),
-        (t && t.teacher_name) || "", joinLeaders(leaderSetOf(x.room_no)),
+      var ik = issueKey(x);
+      var t = roomMeta(ik);
+      return [dOnly(x.day), houseNorm(x.house) || (t && houseNorm(t.house)) || "", String(x.room_no),
+        (t && t.teacher_name) || "", joinLeaders(leaderSetOf(ik)),
         IS_TXT[x.kind] || x.kind, x.note || "", x.by_name || "", fmtTime(x.at_time)];
     });
     return { rows: [head2].concat(rows2), widths: [12, 11, 7, 10, 12, 9, 30, 9, 13] };
@@ -81,12 +82,13 @@ function expRows(k, D){
       return String(a.member_name).localeCompare(String(b.member_name));
     });
     var rows3 = list3.map(function(c){
-      var t = roomMeta(c.room_no);
+      var ck = roomKey(c.house, c.room_no);
+      var t = roomMeta(ck);
       var m = memberById(c.member_id) || {};
       var w = "";
       try{ w = "周" + WK[new Date(dOnly(c.day) + "T00:00:00").getDay()]; }catch(e){}
-      return [dOnly(c.day), w, c.house || (t && t.house) || "", String(c.room_no),
-        (t && t.teacher_name) || "", joinLeaders(leaderSetOf(c.room_no)),
+      return [dOnly(c.day), w, houseNorm(c.house) || (t && houseNorm(t.house)) || "", String(c.room_no),
+        (t && t.teacher_name) || "", joinLeaders(leaderSetOf(ck)),
         c.member_id, c.member_name, m.code || "", stName(c.status),
         c.note || "", c.by_name || "", fmtTime(c.at_time)];
     });
@@ -98,9 +100,9 @@ function expRows(k, D){
     var list4 = D.checks.filter(function(c){ return isBadCheck(c); })
       .sort(function(a, b){ return dOnly(a.day) < dOnly(b.day) ? -1 : dOnly(a.day) > dOnly(b.day) ? 1 : 0; });
     var rows4 = list4.map(function(c){
-      var t = roomMeta(c.room_no), m = memberById(c.member_id) || {}, w = "";
+      var t = roomMeta(roomKey(c.house, c.room_no)), m = memberById(c.member_id) || {}, w = "";
       try{ w = "周" + WK[new Date(dOnly(c.day) + "T00:00:00").getDay()]; }catch(e){}
-      return [dOnly(c.day), w, c.house || (t && t.house) || "", String(c.room_no),
+      return [dOnly(c.day), w, houseNorm(c.house) || (t && houseNorm(t.house)) || "", String(c.room_no),
         c.member_id, c.member_name, m.code || "", stName(c.status),
         c.note || "", c.by_name || "", fmtTime(c.at_time)];
     });

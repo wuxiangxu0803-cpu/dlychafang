@@ -45,7 +45,7 @@ function leaderStat(){
     if(!n) return;
     if(!m[n]){ m[n] = { kids: 0, rooms: {}, houses: {} }; order.push(n); }
     m[n].kids++;
-    if(x.room_no) m[n].rooms[x.room_no] = 1;
+    if(x.room_no) m[n].rooms[roomKeyOf(x)] = 1;   /* 迭代 53：房间按 楼阁|房号 去重 */
     if(x.house) m[n].houses[x.house] = 1;
   });
   return { map: m, order: order };
@@ -59,7 +59,7 @@ function teacherStat(){
     if(!n) return;
     if(!m[n]){ m[n] = { kids: 0, rooms: {} }; order.push(n); }
     m[n].kids++;
-    if(x.room_no) m[n].rooms[x.room_no] = 1;
+    if(x.room_no) m[n].rooms[roomKeyOf(x)] = 1;   /* 迭代 53：房间按 楼阁|房号 去重 */
   });
   return { map: m, order: order };
 }

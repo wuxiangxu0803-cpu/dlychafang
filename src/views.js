@@ -680,7 +680,7 @@ function parseRichSheet(arr, heads, ws){
     var rawHouse = cleanCell(map.house != null ? row[map.house] : "");
     var noStay = /不住宿|不住|不寄宿|走读|通勤/.test(rawRoom) || /不住宿|不住|不寄宿|走读|通勤/.test(rawHouse);
     var roomNo = noStay ? "" : rawRoom.replace(/[^\dA-Za-z]/g, "");
-    var house = noStay ? "" : rawHouse.replace(/[\s\u3000]/g, "");
+    var house = noStay ? "" : houseNorm(rawHouse);
     var floor = roomNo ? parseInt(String(roomNo).charAt(0), 10) : 0;
     if(!house && floor && HOUSE_BY_FLOOR[floor]) house = HOUSE_BY_FLOOR[floor];
     var g = cleanCell(map.gender != null ? row[map.gender] : "");
@@ -787,6 +787,7 @@ function renderRichPreview(){
       (R.map.coach_phone != null
         ? "· 表里有「教练联系方式」列：同步后查房页 / 导师房间查询会自动带出教练电话（可点击拨号）<br>"
         : "· <b>本表没识别到「教练联系方式」列</b>（表头要有「教练联系方式 / 教练电话 / 教练手机号」，或紧跟在「教练」列右边），查房页教练电话会为空<br>") +
+      "· 房间按「楼阁 + 房号」建：飞龙101、银龙101、玉龙101 是 3 间不同的房，各挂各的生活老师、各算各的电话<br>" +
       "· 不删除、不软删任何查房记录、报到记录、换房流水、房间问题、房间<br>" +
       "· 分房表多出来的列存入成员扩展档案（默认只存档，不在查房进度/导出里新增或减少列）</div>";
   if(R.map.leader != null){
@@ -842,8 +843,10 @@ async function commitRichSync(){
   try{
     var byName = {};
     DB.members.forEach(function(m){ byName[String(m.name || "").replace(/[\s\u3000]/g, "")] = m; });
-    var roomByNo = {};
-    DB.rooms.forEach(function(r){ roomByNo[String(r.room_no)] = r; });
+    /* 迭代 53：房间按「楼阁 + 房号」建（飞龙101 / 银龙101 / 玉龙101 各是一间），
+       不再按房号一把抓导致同号房互相覆盖老师/电话 */
+    var roomByKey = {};
+    DB.rooms.forEach(function(r){ roomByKey[roomKey(r.house, r.room_no)] = r; });
     var updates = 0, added = 0, roomsUpd = 0, roomsAdd = 0;
     /* 迭代 49：新增营员的序号必须从「本期已有 + 本次已分配」里往后排。
        原写法每新增一个都重新遍历 DB.members（新增行又没放回 DB.members），
@@ -860,16 +863,18 @@ async function commitRichSync(){
     for(var i = 0; i < R.rows.length; i++){
       var rec = R.rows[i];
       /* 1) 房间：缺了就补建，有电话/老师/楼阁不一样就更新；不删任何房间 */
-      if(!rec.noStay && rec.room_no){
-        var rm = roomByNo[rec.room_no];
+      var rKey = (!rec.noStay && rec.room_no) ? roomKey(rec.house, rec.room_no) : "";
+      var rId = (!rec.noStay && rec.room_no) ? roomIdOf(rec.house, rec.room_no) : "";
+      if(rKey){
+        var rm = roomByKey[rKey];
         if(!rm){
           var newRm = {
-            id: PERIOD.id + "-" + rec.room_no, period_id: PERIOD.id, house: rec.house || "",
+            id: rId, period_id: PERIOD.id, house: rec.house || "",
             floor: parseInt(String(rec.room_no).charAt(0), 10) || null, room_no: rec.room_no,
             teacher_name: rec.teacher_name || null, teacher_phone: rec.teacher_phone || null, active: true
           };
           await TB("fy_rooms").upsert([newRm], { onConflict: "id" });
-          roomByNo[rec.room_no] = newRm; roomsAdd++;
+          roomByKey[rKey] = newRm; roomsAdd++;
         }else{
           var rp = {};
           if(rec.teacher_phone && String(rm.teacher_phone || "") !== rec.teacher_phone) rp.teacher_phone = rec.teacher_phone;
@@ -893,7 +898,7 @@ async function commitRichSync(){
           age: rec.age != null ? rec.age : m.age,
           room_no: rec.noStay ? NOSTAY : rec.room_no,
           house: rec.noStay ? null : rec.house,
-          room_id: (!rec.noStay && rec.room_no) ? (PERIOD.id + "-" + rec.room_no) : null,
+          room_id: rId || null,
           teacher_name: rec.teacher_name || m.teacher_name || null,
           extra: ex
         };
@@ -907,7 +912,7 @@ async function commitRichSync(){
         var nm = {
           id: PERIOD.id + "-" + pad3(seq), period_id: PERIOD.id, seq: seq, name: rec.name,
           gender: rec.gender || null, age: rec.age,
-          room_id: (!rec.noStay && rec.room_no) ? (PERIOD.id + "-" + rec.room_no) : null,
+          room_id: rId || null,
           room_no: rec.noStay ? NOSTAY : rec.room_no, house: rec.noStay ? null : rec.house,
           teacher_name: rec.teacher_name, leader_name: rec.leader_name || "", code: null, extra: rec.extra, deleted: false
         };
@@ -999,7 +1004,7 @@ function parseSheet(arr, ws){
     var rawHouse = String(map.house != null ? row[map.house] : "").trim();
     var noStay = /不住宿|不住|不寄宿|走读|通勤/.test(rawRoom) || /不住宿|不住|不寄宿|走读|通勤/.test(rawHouse);
     var roomNo = noStay ? "" : rawRoom.replace(/[^\dA-Za-z]/g, "");
-    var house = noStay ? "" : rawHouse.replace(/[\s\u3000]/g, "");
+    var house = noStay ? "" : houseNorm(rawHouse);
     var floor = roomNo ? parseInt(String(roomNo).charAt(0), 10) : 0;
     if(!house && floor && HOUSE_BY_FLOOR[floor]) house = HOUSE_BY_FLOOR[floor];
     if(noStay) noStayCnt++;
@@ -1027,15 +1032,16 @@ function parseSheet(arr, ws){
       leader_name: String(map.leader != null ? row[map.leader] : "").trim() || null,
       phone: String(map.phone != null ? row[map.phone] : "").trim() || null
     };
-    mem.room_id = roomNo ? PERIOD.id + "-" + roomNo : null;
+    mem.room_id = roomNo ? roomIdOf(house, roomNo) : null;
     members.push(mem);
 
+    /* 迭代 53：房间按「楼阁 + 房号」建（同房号不同楼阁是不同房间，不再报错也不再互相覆盖） */
     if(roomNo){
-      if(!rooms[roomNo]){
-        rooms[roomNo] = { no: roomNo, house: house, floor: floor, teacher: mem.teacher_name, phone: mem.phone, kids: [] };
+      var rKey = roomKey(house, roomNo);
+      if(!rooms[rKey]){
+        rooms[rKey] = { no: roomNo, house: house, floor: floor, teacher: mem.teacher_name, phone: mem.phone, kids: [] };
       }
-      var rm = rooms[roomNo];
-      if(rm.house && house && rm.house !== house) errs.push("房号 " + roomNo + " 同时出现在「" + rm.house + "」和「" + house + "」");
+      var rm = rooms[rKey];
       if(!rm.teacher && mem.teacher_name) rm.teacher = mem.teacher_name;
       if(!rm.phone && mem.phone) rm.phone = mem.phone;
       rm.kids.push(mem);
@@ -1156,7 +1162,7 @@ async function commitImport(){
     await TB("fy_transfers").update({ deleted: true }).eq("period_id", PERIOD.id);
     var roomRows = M.rooms.map(function(r){
       return {
-        id: PERIOD.id + "-" + r.no, period_id: PERIOD.id, house: r.house || "",
+        id: roomIdOf(r.house, r.no), period_id: PERIOD.id, house: r.house || "",
         floor: r.floor || null, room_no: r.no,
         teacher_name: r.teacher || null, teacher_phone: r.phone || null, active: true
       };
@@ -1222,12 +1228,13 @@ function viewRooms(){
     (nsKids.length ? "（含 " + nsKids.length + " 人不住宿，算「不住宿」这一组，照常查房）" : "") + "</p></div></div>";
   order.forEach(function(h){
     var rs = byHouse[h];
-    var cnt = rs.reduce(function(n, r){ return n + membersOfRoom(r.room_no).length; }, 0);
+    var cnt = rs.reduce(function(n, r){ return n + membersOfRoom(roomKey(r.house, r.room_no)).length; }, 0);
     html += '<div class="house"><h4>' + esc(h) + " · " + esc(rs[0].floor) + "F<span class='cnt'>" +
       rs.length + " 间 / " + cnt + " 人</span></h4><div class='rooms'>";
     rs.forEach(function(r){
-      var kids = membersOfRoom(r.room_no);
-      var ls = leadersOfRoom(r.room_no);
+      var rKey = roomKey(r.house, r.room_no);
+      var kids = membersOfRoom(rKey);
+      var ls = leadersOfRoom(rKey);
       var near = nearNames(kids);
       html += '<div class="room' + (r.temp ? " temproom" : "") + '"><div class="rh"><b>' + esc(r.room_no) +
         (r.temp ? ' <span class="tag warn">临时</span>' : "") + "</b><span>" + kids.length + " 人</span></div>";

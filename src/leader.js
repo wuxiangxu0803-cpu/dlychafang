@@ -119,21 +119,24 @@ function ldBuild(){
   LD.byId = {};
   LD.kids.forEach(function(m){ LD.byId[m.id] = m; });
 
+  /* 迭代 53：按「楼阁 + 房号」分组（飞龙101 / 银龙101 / 玉龙101 是 3 间房，各点各的） */
   var map = {}, order = [];
   LD.kids.forEach(function(m){
-    var no = String(m.room_no || "未分房");
-    if(!map[no]){ map[no] = { no: no, house: m.house || "", floor: m.floor || 0, kids: [] }; order.push(no); }
-    map[no].kids.push(m);
+    var k = roomKeyOf(m), p = roomKeyParts(k);
+    if(!map[k]){ map[k] = { key: k, no: p.no, house: p.house, floor: 0, kids: [] }; order.push(k); }
+    map[k].kids.push(m);
   });
   /* 排序：先按楼阁（同一个格挨在一起），再按房号数值（803 在 8 楼，1003 在 10 楼）；不住宿排最后 */
   order.sort(function(a, b){ return cmpRoom(map[a], map[b]); });
 
   // 房号里补楼层（成员表没存 floor 时从房间表取）
-  var rf = {};
-  DB.rooms.forEach(function(r){ rf[String(r.room_no)] = r.floor || 0; });
-  order.forEach(function(no){ if(!map[no].floor) map[no].floor = rf[no] || 0; });
-  LD.rooms = order.map(function(no){
-    var r = map[no];
+  order.forEach(function(k){
+    var rm = roomByKey(k);
+    if(rm && rm.floor) map[k].floor = rm.floor;
+    if(!map[k].floor && map[k].no && /^\d+$/.test(map[k].no)) map[k].floor = parseInt(map[k].no.charAt(0), 10) || 0;
+  });
+  LD.rooms = order.map(function(k){
+    var r = map[k];
     r.kids.sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
     return r;
   });
@@ -142,7 +145,7 @@ function ldBuild(){
 
 function ldRosterSig(list){
   return (list || []).length + "|" + (list || []).map(function(m){
-    return m.id + ":" + (m.room_no || "") + ":" + (m.leader_name || "");
+    return m.id + ":" + roomKeyOf(m) + ":" + (m.leader_name || "");
   }).join(",");
 }
 
@@ -199,8 +202,9 @@ async function ldPull(deep){
       iss.forEach(function(r){
         if(r.deleted) return;
         var d = String(r.day).slice(0, 10);
-        if(d === LD.day) (LD.issues[r.room_no] = LD.issues[r.room_no] || []).push(r);
-        else if(LD.prevDay && d === LD.prevDay) (LD.prevIssues[r.room_no] = LD.prevIssues[r.room_no] || []).push(r);
+        var rk = issueKey(r);   /* 迭代 53：按 楼阁|房号 归到具体那间房 */
+        if(d === LD.day) (LD.issues[rk] = LD.issues[rk] || []).push(r);
+        else if(LD.prevDay && d === LD.prevDay) (LD.prevIssues[rk] = LD.prevIssues[rk] || []).push(r);
       });
       LD.issuesAt = Date.now();
     }
@@ -393,14 +397,14 @@ function renderLeader(){
     var isNS = isNoStayRoom(r.no);
     var done = 0, bad = 0;
     r.kids.forEach(function(k){ var c = LD.checks[k.id]; if(c){ done++; if(stBad(c.status)) bad++; } });
-    var iss = isNS ? [] : (LD.issues[r.no] || []);
-    var pIss = isNS ? [] : (LD.prevIssues[r.no] || []);
+    var iss = isNS ? [] : (LD.issues[r.key] || []);
+    var pIss = isNS ? [] : (LD.prevIssues[r.key] || []);
     html += '<div class="lroom">' +
-      '<div class="lrh"><b>' + esc(r.no) + "</b>" +
+      '<div class="lrh"><b>' + esc(roomKeyLabel(r.key)) + "</b>" +
         '<span class="sub">' + (isNS ? "走读 · 不占房间" : (esc(r.house || "") + " " + (r.floor ? r.floor + "F" : "")).trim()) + "</span>" +
         '<span class="sub" style="margin-left:auto">' + done + "/" + r.kids.length + "</span>" +
-        (iss.length ? ' <span class="tag warn tap" data-roomiss="' + esc(r.no) + '|today">房间问题 ' + iss.length + " ›</span>" : "") +
-        (pIss.length ? ' <span class="tag b tap" data-roomiss="' + esc(r.no) + '|prev">昨有房间问题 ›</span>' : "") +
+        (iss.length ? ' <span class="tag warn tap" data-roomiss="' + esc(r.key) + '" data-isscope="today">房间问题 ' + iss.length + " ›</span>" : "") +
+        (pIss.length ? ' <span class="tag b tap" data-roomiss="' + esc(r.key) + '" data-isscope="prev">昨有房间问题 ›</span>' : "") +
       "</div>";
     r.kids.forEach(function(k){
       var c = LD.checks[k.id];
@@ -419,12 +423,12 @@ function renderLeader(){
         "</div>";
     });
     if(done < r.kids.length){
-      html += '<div class="lra"><button class="lbtn" data-all="' + esc(r.no) + '">' + (isNS ? "剩下 " : "本房剩下 ") +
+      html += '<div class="lra"><button class="lbtn" data-all="' + esc(r.key) + '">' + (isNS ? "剩下 " : "本房剩下 ") +
         (r.kids.length - done) + " 人 · 全部无状况</button>";
     }else{
       html += '<div class="lra">';
     }
-    html += isNS ? "" : '<button class="lbtn ghost" data-issue="' + esc(r.no) + '">报房间问题</button>';
+    html += isNS ? "" : '<button class="lbtn ghost" data-issue="' + esc(r.key) + '">报房间问题</button>';
     html += "</div>";
     if(iss.length){
       html += '<div class="liss">' + iss.map(function(x){
@@ -652,10 +656,7 @@ function wireLeaderBody(){
     }
     if(!t || t === box) return;
     var ri = t.getAttribute("data-roomiss");
-    if(ri){
-      var pp = String(ri).split("|");
-      return openRoomIssues(pp[0], pp[1] || "today");
-    }
+    if(ri) return openRoomIssues(ri, t.getAttribute("data-isscope") || "today");
     var kid = t.getAttribute("data-kid");
     if(kid) return openKid(kid);
     var all = t.getAttribute("data-all");
@@ -686,14 +687,18 @@ function renderKidSheet(){
   var extra = "";
   /* 换过房：旧房间那几晚的记录没删，还在他身上 */
   var oldRooms = [];
+  var curKey = roomKeyOf(m);
   Object.keys(LD.hist || {}).forEach(function(d){
     var rr = LD.hist[d] && LD.hist[d][s.mid];
-    if(rr && rr.room_no && String(rr.room_no) !== String(m.room_no || "") && oldRooms.indexOf(String(rr.room_no)) < 0){
-      oldRooms.push(String(rr.room_no));
+    if(!rr || !rr.room_no) return;
+    var rk = (houseNorm(rr.house) ? roomKey(rr.house, rr.room_no) : roomKey(m.house, rr.room_no));
+    if(rk !== curKey){
+      var lb = roomDisplay(rr.room_no, rr.house || m.house);
+      if(oldRooms.indexOf(lb) < 0) oldRooms.push(lb);
     }
   });
   if(oldRooms.length){
-    extra += '<p class="hint" style="margin:4px 0 0">换房前的记录都还在，那几晚记在 ' + esc(oldRooms.map(roomLabel).join(" / ")) + "。</p>";
+    extra += '<p class="hint" style="margin:4px 0 0">换房前的记录都还在，那几晚记在 ' + esc(oldRooms.join(" / ")) + "。</p>";
   }
   if(c) extra = '<p class="hint" style="margin:4px 0 0">上次：' + esc(lstatName(c.status)) +
     (c.note ? " · " + esc(c.note) : "") + "（" + esc(c.by_name || "") + " " + esc(hhmm(c.at_time)) + "）</p>";
@@ -822,17 +827,17 @@ async function saveKid(mid, status, note){
   renderLeader();
 }
 
-/* ---------- 整房一键 ---------- */
-async function markRoom(roomNo){
-  var room = LD.rooms.filter(function(r){ return r.no === roomNo; })[0];
+/* ---------- 整房一键（key = 楼阁|房号，或 不住宿） ---------- */
+async function markRoom(roomKeyId){
+  var room = LD.rooms.filter(function(r){ return r.key === roomKeyId; })[0];
   if(!room) return;
-  var isNS = isNoStayRoom(roomNo);
+  var isNS = isNoStayRoom(room.no);
+  var rl = isNS ? "「不住宿」" : roomKeyLabel(room.key) + " 房";
   var todo = room.kids.filter(function(k){ return !LD.checks[k.id]; });
   if(!todo.length) return toast(isNS ? "不住宿的孩子都查过了" : "这间房都查过了", "ok");
-  var ok = window.confirm("把 " + (isNS ? "「不住宿」" : roomNo + " 房") + " 剩下 " + todo.length + " 人（" +
+  var ok = window.confirm("把 " + rl + " 剩下 " + todo.length + " 人（" +
     todo.map(function(k){ return k.name; }).join("、") + "）都记为「" + stName("ok") + "」？");
   if(!ok) return;
-  var rl = isNS ? "「不住宿」" : roomNo + " 房";
   LD.busy = true;
   var now = new Date().toISOString();
   var rows = todo.map(function(m){
@@ -848,7 +853,7 @@ async function markRoom(roomNo){
     rows.forEach(function(r){ LD.checks[r.member_id] = r; });
     LD.syncTxt = "已上报 " + hhmm(now);
     audit("ld.bulk", rl, null,
-      { room: roomNo, count: rows.length, status: "ok", day: LD.day, names: rows.map(function(r){ return r.member_name; }) });
+      { room: roomKeyLabel(room.key), count: rows.length, status: "ok", day: LD.day, names: rows.map(function(r){ return r.member_name; }) });
     toast(rl + " 全部记为" + stName("ok"), "ok");
   }catch(e){
     rows.forEach(function(r){ pendAdd(r.member_id, "ok", ""); });
@@ -858,11 +863,14 @@ async function markRoom(roomNo){
   renderLeader();
 }
 
-/* ---------- 房间问题 ---------- */
-function openIssue(roomNo){
-  if(isNoStayRoom(roomNo)){ toast("「不住宿」不占房间，不能报房间问题", "bad"); return; }
-  var kinds = rkActive();
-  LD.selRoom = { no: roomNo, kind: kinds.length ? kinds[0].id : "fix", note: "" };
+/* ---------- 房间问题（key = 楼阁|房号，同号不同楼阁各报各的） ---------- */
+function openIssue(key){
+  var p = roomKeyParts(key);
+  if(isNoStayRoom(p.no)){ toast("「不住宿」不占房间，不能报房间问题", "bad"); return; }
+  var r = roomByKey(key);
+  var house = houseNorm(p.house) || houseNorm(r && r.house);
+  var ks = rkActive();
+  LD.selRoom = { key: key, no: p.no, house: house, kind: ks.length ? ks[0].id : "fix", note: "" };
   renderIssueSheet();
 }
 function renderIssueSheet(){
@@ -872,7 +880,7 @@ function renderIssueSheet(){
   var kinds = rkActive();
   if(!kinds.some(function(k){ return k.id === s.kind; })) s.kind = kinds.length ? kinds[0].id : "";
   box.innerHTML = '<div class="sheetbox">' +
-    '<div class="shhead"><div><b>报房间问题 · ' + esc(s.no) + "</b></div>" +
+    '<div class="shhead"><div><b>报房间问题 · ' + esc(roomKeyLabel(s.key || s.no)) + "</b></div>" +
     '<button class="lk" id="shClose">关闭</button></div>' +
     '<p class="hint" style="margin:4px 0 0">房间本身的事记在房间上，不记到孩子头上（漏水、停电、空调坏了）。</p>' +
     (kinds.length ? '<div class="sts">' + kinds.map(function(x){
@@ -892,9 +900,9 @@ function renderIssueSheet(){
   if($("issSave")) $("issSave").onclick = saveIssue;
 }
 
-/* 查看某房间的问题明细：scope = today / prev */
-function openRoomIssues(roomNo, scope){
-  var list = scope === "prev" ? (LD.prevIssues[roomNo] || []) : (LD.issues[roomNo] || []);
+/* 查看某房间的问题明细：key = 楼阁|房号；scope = today / prev */
+function openRoomIssues(roomKeyId, scope){
+  var list = scope === "prev" ? (LD.prevIssues[roomKeyId] || []) : (LD.issues[roomKeyId] || []);
   var day = scope === "prev" ? (LD.prevDay || "") : (LD.day || "");
   var box = $("sheet");
   if(!box) return;
@@ -910,7 +918,7 @@ function openRoomIssues(roomNo, scope){
   }).join("");
   if(!rows) rows = '<p class="hint" style="margin:8px 0">这一晚没有房间问题记录。</p>';
   box.innerHTML = '<div class="sheetbox">' +
-    '<div class="shhead"><div><b>' + esc(roomNo) + " 房 · 房间问题</b>" +
+    '<div class="shhead"><div><b>' + esc(roomKeyLabel(roomKeyId)) + " 房 · 房间问题</b>" +
       '<em class="shsub">' + esc(sub) + " · 共 " + list.length + " 条</em></div>" +
     '<button class="lk" id="shClose">关闭</button></div>' +
     '<div class="isslist">' + rows + "</div>" +
@@ -923,7 +931,7 @@ function openRoomIssues(roomNo, scope){
   box.onclick = function(e){ if(e.target === box) closeSheet(); };
   if($("shClose")) $("shClose").onclick = closeSheet;
   if($("shCancel")) $("shCancel").onclick = closeSheet;
-  if($("shNew")) $("shNew").onclick = function(){ openIssue(roomNo); };
+  if($("shNew")) $("shNew").onclick = function(){ openIssue(roomKeyId); };
 }
 
 async function saveIssue(){
@@ -933,16 +941,18 @@ async function saveIssue(){
   if(!note) return toast("写一句哪里坏了", "bad");
   var btn = $("issSave");
   if(btn){ btn.disabled = true; btn.textContent = "上报中…"; }
+  var rNo = String(s.no || "");
+  var rHouse = houseNorm(s.house) || "";
   try{
     await TB("fy_room_issues").insert([{
       id: "ri-" + PERIOD.id + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
-      period_id: PERIOD.id, day: LD.day, room_id: PERIOD.id + "-" + s.no, room_no: s.no,
-      house: (LD.rooms.filter(function(r){ return r.no === s.no; })[0] || {}).house || "",
+      period_id: PERIOD.id, day: LD.day, room_id: roomIdOf(rHouse, rNo), room_no: rNo,
+      house: rHouse,
       kind: s.kind, note: note, by_id: auth.me.id, by_name: auth.me.name,
       at_time: new Date().toISOString(), deleted: false
     }]);
-    audit("ld.issue", s.no + " 房", null,
-      { room: s.no, kind: s.kind, kindName: rstatName(s.kind), note: note, day: LD.day });
+    audit("ld.issue", roomKeyLabel(s.key || rNo) + " 房", null,
+      { room: roomKeyLabel(s.key || rNo), kind: s.kind, kindName: rstatName(s.kind), note: note, day: LD.day });
     closeSheet();
     toast("已报给管理员", "ok");
     await ldRefresh(false);

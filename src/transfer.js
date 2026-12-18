@@ -23,29 +23,31 @@ function memberById(id){
   for(var i = 0; i < DB.members.length; i++){ if(DB.members[i].id === id) return DB.members[i]; }
   return null;
 }
-function roomMeta(no){
-  var k = String(no == null ? "" : no);
-  for(var i = 0; i < DB.rooms.length; i++){ if(String(DB.rooms[i].room_no) === k) return DB.rooms[i]; }
-  return null;
+/* 迭代 53：房间一律按「楼阁|房号」键取（同房号不同楼阁是两间房） */
+function roomMeta(key){
+  var k = String(key == null ? "" : key);
+  if(!k) return null;
+  return roomByKey(k);
 }
 function roomOrder(){
-  return DB.rooms.map(function(r){ return String(r.room_no); });
+  return DB.rooms.map(function(r){ return roomKey(r.house, r.room_no); });
 }
-function kidsInRoom(no){
-  var k = String(no);
+function kidsInRoom(key){
+  var k = String(key == null ? "" : key);
+  if(k === NOSTAY || k === "未分房" || k.indexOf("|") >= 0) return DB.members.filter(function(m){ return roomKeyOf(m) === k; });
   return DB.members.filter(function(m){ return String(m.room_no || "") === k; });
 }
-function leaderSetOf(no, extra){
-  var s = leadersOfRoom(no).slice();
+function leaderSetOf(keyOrNo, extra){
+  var s = leadersOfRoom(keyOrNo).slice();
   if(extra && extra.leader_name && s.indexOf(extra.leader_name) < 0) s.push(extra.leader_name);
   return s;
 }
 function joinLeaders(a){ return a.length ? a.join(" / ") : "—"; }
 
 /* 新房间的队长：按房里现在住的孩子取多数；空房就看同楼层，再没有就留空等手选 */
-function roomLeaderInfo(no, exceptId){
+function roomLeaderInfo(key, exceptId){
   var cnt = {}, best = "", bestN = 0;
-  kidsInRoom(no).forEach(function(k){
+  kidsInRoom(key).forEach(function(k){
     if(exceptId && k.id === exceptId) return;
     var n = String(k.leader_name || "").trim();
     if(!n) return;
@@ -54,15 +56,16 @@ function roomLeaderInfo(no, exceptId){
   });
   return { name: best, list: Object.keys(cnt).sort(function(a, b){ return cnt[b] - cnt[a]; }) };
 }
-function guessLeaderOf(no, exceptId){
-  var hit = roomLeaderInfo(no, exceptId);
+function guessLeaderOf(key, exceptId){
+  var hit = roomLeaderInfo(key, exceptId);
   if(hit.name) return hit.name;
-  var r = roomMeta(no), cnt = {}, best = "", bestN = 0;
+  var r = roomMeta(key), cnt = {}, best = "", bestN = 0;
   if(r){
+    var rh = houseNorm(r.house);
     DB.rooms.forEach(function(x){
-      if(String(x.house || "") !== String(r.house || "")) return;
+      if(houseNorm(x.house) !== rh) return;
       if((x.floor || 0) !== (r.floor || 0)) return;
-      roomLeaderInfo(x.room_no, exceptId).list.forEach(function(n){ cnt[n] = (cnt[n] || 0) + 1; });
+      roomLeaderInfo(roomKey(x.house, x.room_no), exceptId).list.forEach(function(n){ cnt[n] = (cnt[n] || 0) + 1; });
     });
     Object.keys(cnt).forEach(function(n){ if(cnt[n] > bestN){ best = n; bestN = cnt[n]; } });
   }
@@ -127,7 +130,7 @@ function roomNoOfStay(st){
   if(!st) return "";
   var r = null;
   for(var i = 0; i < DB.rooms.length; i++){ if(DB.rooms[i].id === st.room_id) r = DB.rooms[i]; }
-  return r ? String(r.room_no) : "";
+  return r ? roomKey(r.house, r.room_no) : "";
 }
 
 /* 生效日到了的换房：打开后台时把名单房号、老师、队长一起切过去。队长不开这个口子 */
@@ -137,15 +140,15 @@ async function syncSnapshot(){
   DB.members.forEach(function(m){
     var st = stayOn(m.id, t);
     if(!st) return;
-    var no = roomNoOfStay(st);
-    if(no && String(m.room_no || "") !== no) fix.push({ m: m, no: no });
+    var k = roomNoOfStay(st);
+    if(k && roomKeyOf(m) !== k) fix.push({ m: m, key: k });
   });
   if(!fix.length) return 0;
   var n = 0;
   for(var i = 0; i < fix.length; i++){
-    var x = fix[i], r = roomMeta(x.no);
+    var x = fix[i], r = roomMeta(x.key);
     if(!r) continue;
-    var lg = guessLeaderOf(x.no, x.m.id) || x.m.leader_name || null;
+    var lg = guessLeaderOf(x.key, x.m.id) || x.m.leader_name || null;
     await TB("fy_members").update({
       room_id: r.id, room_no: String(r.room_no), house: r.house || x.m.house || "",
       teacher_name: r.teacher_name || null, leader_name: lg
@@ -166,16 +169,17 @@ async function recalcRooms(){
     var m = DB.members[i];
     var st = stayOn(m.id, todayInPeriod());
     if(!st) continue;
-    var no = roomNoOfStay(st);
-    if(no && String(m.room_no || "") !== no) list.push({ m: m, no: no });
+    var k = roomNoOfStay(st);
+    if(k && roomKeyOf(m) !== k) list.push({ m: m, key: k });
   }
   if(!list.length){ toast("名单房号和住宿记录一致", "ok"); return; }
   if(!window.confirm("有 " + list.length + " 人的房号和住宿记录对不上，按住宿记录改正？\n\n" +
-      list.slice(0, 6).map(function(x){ return x.m.name + "：" + (x.m.room_no || "—") + " → " + x.no; }).join("\n") +
+      list.slice(0, 6).map(function(x){ return x.m.name + "：" + roomKeyLabel(roomKeyOf(x.m)) + " → " + roomKeyLabel(x.key); }).join("\n") +
       (list.length > 6 ? "\n…" : ""))) return;
   for(var j = 0; j < list.length; j++){
-    var x = list[j], r = roomMeta(x.no);
-    var lg2 = guessLeaderOf(x.no, x.m.id) || x.m.leader_name || null;
+    var x = list[j], r = roomMeta(x.key);
+    if(!r) continue;
+    var lg2 = guessLeaderOf(x.key, x.m.id) || x.m.leader_name || null;
     await TB("fy_members").update({
       room_id: r.id, room_no: String(r.room_no), house: r.house || x.m.house || "",
       teacher_name: r.teacher_name || null, leader_name: lg2
@@ -227,8 +231,9 @@ function viewTransfer(){
   hOrder.forEach(function(h){
     roomOpt += '<optgroup label="' + esc(h) + " · " + esc(byHouse[h][0].floor || "") + 'F">';
     byHouse[h].forEach(function(r){
-      var n = kidsInRoom(r.room_no).length;
-      roomOpt += '<option value="' + esc(r.room_no) + '"' + (TR.toRoom === String(r.room_no) ? " selected" : "") + ">" +
+      var rk = roomKey(r.house, r.room_no);
+      var n = kidsInRoom(rk).length;
+      roomOpt += '<option value="' + esc(rk) + '"' + (TR.toRoom === rk ? " selected" : "") + ">" +
         esc(r.room_no) + " · 现 " + n + " 人" + (r.teacher_name ? " · " + esc(r.teacher_name) : "") + (r.temp ? " · 临时房" : "") + "</option>";
     });
     roomOpt += "</optgroup>";
@@ -312,7 +317,7 @@ function trNewMetaHtml(){
 
 /* ---------- 孩子搜索选择器 ---------- */
 var PICK_MAX = 40;
-function trKidLabel(m){ return m ? (m.name + " · " + roomLabel(m.room_no)) : ""; }
+function trKidLabel(m){ return m ? (m.name + " · " + roomKeyLabel(roomKeyOf(m))) : ""; }
 function trKidPool(){
   var q = String(TR.q || "").trim().toLowerCase();
   var words = q ? q.split(/\s+/) : [];
@@ -339,7 +344,7 @@ function trPickHtml(){
     var cur = TR.kid === m.id ? " on" : "";
     return '<button type="button" class="pkrow' + cur + '" data-kid="' + esc(m.id) + '">' +
       "<b>" + esc(m.name) + "</b>" +
-      '<span>' + esc(roomLabel(m.room_no)) + (m.code ? " · " + esc(m.code) : "") + "</span>" +
+      '<span>' + esc(roomKeyLabel(roomKeyOf(m))) + (m.code ? " · " + esc(m.code) : "") + "</span>" +
       "<em>" + esc(m.leader_name || "无队长") + "</em></button>";
   }).join("");
   return html;
@@ -403,9 +408,9 @@ function wireKidPick(){
 function trWhoHtml(){
   var m = TR.kid ? memberById(TR.kid) : null;
   if(!m) return '<p class="hint" style="margin-top:10px">在上面搜一个孩子，右边会显示换到哪一间。</p>';
-  var room = roomMeta(m.room_no);
+  var room = roomMeta(roomKeyOf(m));
   return '<div class="trbox">' +
-    "<div><span>现在住</span><b>" + esc(m.room_no ? roomLabel(m.room_no) : "未分房") + (room && room.house ? " · " + esc(room.house) : "") + "</b></div>" +
+    "<div><span>现在住</span><b>" + esc(isNoStay(m) ? NOSTAY : roomKeyLabel(roomKeyOf(m))) + "</b></div>" +
     "<div><span>生活老师</span><b>" + esc((room && room.teacher_name) || m.teacher_name || "—") + "</b></div>" +
     "<div><span>队长</span><b>" + esc(m.leader_name || "—") + "</b></div>" +
     "<div><span>识别码</span><b>" + esc(m.code || "—") + "</b></div>" +
@@ -421,10 +426,10 @@ function trPrevHtml(){
     if(!no && !house) return '<p class="hint" style="margin-top:10px">上面填好楼阁、房号和生活老师，这里会预览换房结果。</p>';
     if(!/^\d{3,4}$/.test(no)) return '<div class="note bad" style="margin-top:10px">房号填 3–4 位数字，例如 512。</div>';
     if(!house) return '<div class="note bad" style="margin-top:10px">还没填楼阁，例如 金龙。</div>';
-    if(roomMeta(no)) return '<div class="note bad" style="margin-top:10px">房号「' + esc(no) + '」本期已经存在，直接在上面选它，或换一个房号。</div>';
-    var fromNo = String(m.room_no || ""), fromRoom = roomMeta(fromNo);
+    if(roomMeta(roomKey(house, no))) return '<div class="note bad" style="margin-top:10px">「' + esc(house + " " + no) + '」本期已经存在，直接在上面选它，或换一个房号。</div>';
+    var fromKey = roomKeyOf(m), fromRoom = roomMeta(fromKey);
     var fromTeacher = (fromRoom && fromRoom.teacher_name) || m.teacher_name || "—";
-    var fromLeaders = joinLeaders(leaderSetOf(fromNo, null));
+    var fromLeaders = joinLeaders(leaderSetOf(fromKey, null));
     var toL = targetLeaderOf(NEW_ROOM, m.id) || "";
     var existingTs = allTeacherNames();
     var isNewT = teacher && existingTs.indexOf(teacher) < 0;
@@ -433,30 +438,30 @@ function trPrevHtml(){
       : (isNewT ? '<div class="note ok" style="margin-top:8px">「' + esc(teacher) + '」不在原名单：换房后到「账号与权限 → 一键给生活老师建号」给她建号，她手机登录只看到这间房的孩子。</div>' : "");
     var noLeader = toL ? "" : '<div class="note bad" style="margin-top:8px">新房间没有队长，先选一位，不然今晚没人查他。</div>';
     return '<table class="trprev"><thead><tr><th>换房后</th><th>原房间</th><th>新房间（临时）</th></tr></thead><tbody>' +
-      "<tr><td>房号</td><td><b>" + esc(m.room_no || "—") + "</b></td><td><b>" + esc(house + " " + no) + '</b> <span class="tag warn">临时</span></td></tr>' +
+      "<tr><td>房号</td><td><b>" + esc(roomKeyLabel(roomKeyOf(m))) + "</b></td><td><b>" + esc(house + " " + no) + '</b> <span class="tag warn">临时</span></td></tr>' +
       "<tr><td>生活老师</td><td>" + esc(fromTeacher) + "</td><td><b>" + esc(teacher || "未指定") + "</b></td></tr>" +
       "<tr><td>队长</td><td>" + esc(fromLeaders) + "</td><td><b>" + esc(toL || "待选") + "</b></td></tr>" +
-      "<tr><td>人数</td><td>" + kidsInRoom(m.room_no).length + " 人</td><td>1 人</td></tr>" +
+      "<tr><td>人数</td><td>" + kidsInRoom(roomKeyOf(m)).length + " 人</td><td>1 人</td></tr>" +
       "</tbody></table>" + warnT + noLeader +
       '<div class="note ok" style="margin-top:8px">他前面每一晚的查房记录不删，仍算在他身上；隔离结束想换回去，再登记一次换房即可。</div>';
   }
-  if(String(m.room_no || "") === String(TR.toRoom)){
+  if(roomKeyOf(m) === String(TR.toRoom)){
     return '<div class="note bad" style="margin-top:10px">这间就是他现在的房间，换个别的。</div>';
   }
-  var fromRoom = roomMeta(m.room_no), toRoom = roomMeta(TR.toRoom);
-  var fromL = leaderSetOf(m.room_no, null);
+  var fromKey = roomKeyOf(m), fromRoom = roomMeta(fromKey), toRoom = roomMeta(TR.toRoom);
+  var fromL = leaderSetOf(fromKey, null);
   var toL = targetLeaderOf(TR.toRoom, m);
   var nTo = kidsInRoom(TR.toRoom).length;
   var warn = nTo + 1 > 4 ? '<div class="note warn" style="margin-top:8px">搬过去就是 ' + (nTo + 1) + " 人，确认床位够。</div>" : "";
   var noTeacher = (toRoom && !toRoom.teacher_name) ? '<div class="note warn" style="margin-top:8px">新房间在名单里没写生活老师，换过去老师会显示「未指定」。</div>' : "";
   return '<table class="trprev"><thead><tr><th>换房后</th><th>原房间</th><th>新房间</th></tr></thead><tbody>' +
-    "<tr><td>房号</td><td><b>" + esc(m.room_no || "—") + "</b></td><td><b>" + esc(TR.toRoom) + "</b></td></tr>" +
+    "<tr><td>房号</td><td><b>" + esc(roomKeyLabel(fromKey)) + "</b></td><td><b>" + esc(roomKeyLabel(TR.toRoom)) + "</b></td></tr>" +
     "<tr><td>生活老师</td><td>" + esc((fromRoom && fromRoom.teacher_name) || "—") + "</td><td><b>" + esc((toRoom && toRoom.teacher_name) || "未指定") + "</b></td></tr>" +
     "<tr><td>队长</td><td>" + esc(joinLeaders(fromL)) + "</td><td><b>" + esc(toL || "待选") + "</b></td></tr>" +
-    "<tr><td>人数</td><td>" + kidsInRoom(m.room_no).length + " 人</td><td>" + (nTo + 1) + " 人</td></tr>" +
+    "<tr><td>人数</td><td>" + kidsInRoom(fromKey).length + " 人</td><td>" + (nTo + 1) + " 人</td></tr>" +
     "</tbody></table>" + warn + noTeacher +
     '<div class="note ok" style="margin-top:8px">他前面每一晚的查房记录不删，仍算在他身上；换房前记的那几晚照旧留在 ' +
-      esc(m.room_no ? roomLabel(m.room_no) : "原房") + "的日期里。</div>";
+      esc(roomKeyLabel(fromKey)) + "的日期里。</div>";
 }
 
 function transferListHtml(){
@@ -560,28 +565,29 @@ async function trSubmit(){
   var newNo = "", newHouse = "", newTeacher = "";
   if(isNew){
     newNo = String(TR.newNo || "").trim();
-    newHouse = String(TR.newHouse || "").replace(/[\s\u3000]/g, "");
+    newHouse = houseNorm(String(TR.newHouse || ""));
     newTeacher = String(TR.newTeacher || "").replace(/[\s\u3000]/g, "");
     if(!/^\d{3,4}$/.test(newNo)){ toast("房号填 3–4 位数字，例如 512", "bad"); return; }
     if(!newHouse){ toast("填一下楼阁，例如 金龙", "bad"); return; }
-    if(roomMeta(newNo)){ toast("房号 " + newNo + " 已存在，直接选它或换一个房号", "bad"); return; }
+    if(roomMeta(roomKey(newHouse, newNo))){ toast(newHouse + " " + newNo + " 已存在，直接选它或换一个房号", "bad"); return; }
     if(!newTeacher){ toast("新开临时房要填生活老师", "bad"); return; }
-    if(String(m.room_no || "") === newNo){ toast("和现在住的是同一间", "bad"); return; }
-  }else if(String(m.room_no || "") === String(TR.toRoom)){ toast("和现在住的是同一间", "bad"); return; }
+    if(roomKeyOf(m) === roomKey(newHouse, newNo)){ toast("和现在住的是同一间", "bad"); return; }
+  }else if(roomKeyOf(m) === String(TR.toRoom)){ toast("和现在住的是同一间", "bad"); return; }
   var eff = TR.date || todayInPeriod();
   if(!inPeriod(eff)){ toast("生效日要在这期内", "bad"); return; }
   var toRoom = isNew ? {
-    id: PERIOD.id + "-" + newNo, period_id: PERIOD.id, house: newHouse,
+    id: roomIdOf(newHouse, newNo), period_id: PERIOD.id, house: newHouse,
     floor: parseInt(newNo.charAt(0), 10) || null, room_no: newNo,
     teacher_name: newTeacher, teacher_phone: null, active: true, temp: true
   } : roomMeta(TR.toRoom);
   if(!toRoom){ toast("新房间不存在", "bad"); return; }
+  var toKey = roomKey(toRoom.house, toRoom.room_no);
   var isNewTeacher = isNew && allTeacherNames().indexOf(newTeacher) < 0;
 
-  var fromNo = String(m.room_no || ""), fromRoom = roomMeta(fromNo);
+  var fromKey = roomKeyOf(m), fromNo = String(m.room_no || ""), fromRoom = roomMeta(fromKey);
   var fromTeacher = (fromRoom && fromRoom.teacher_name) || m.teacher_name || null;
   var toTeacher = toRoom.teacher_name || null;
-  var fromLeaders = joinLeaders(leaderSetOf(fromNo, null));
+  var fromLeaders = joinLeaders(leaderSetOf(fromKey, null));
   var toLeader = targetLeaderOf(TR.toRoom, m.id) || "";
   if(!toLeader){
     toast("新房间没有队长，先在「新房间队长」里选一位", "bad");
@@ -592,8 +598,8 @@ async function trSubmit(){
   var reason = ($("trReason") && $("trReason").value || "").trim();
   var isNow = eff <= todayInPeriod();
 
-  var msg = "把孩子「" + m.name + "」从 " + roomLabel(fromNo) + " 换到 " +
-    (isNew ? (newHouse + " " + newNo + "（临时新开）") : roomLabel(TR.toRoom)) + "，从 " + eff + " 起生效。\n\n" +
+  var msg = "把孩子「" + m.name + "」从 " + roomKeyLabel(fromKey) + " 换到 " +
+    (isNew ? (newHouse + " " + newNo + "（临时新开）") : roomKeyLabel(toKey)) + "，从 " + eff + " 起生效。\n\n" +
     (isNew ? "⚠ 会在「房间与分房」新开一间临时房（不在原名单）。\n" : "") +
     "原房间：" + (fromTeacher || "—") + " / " + fromLeaders + "\n" +
     "新房间：" + (toTeacher || "未指定老师") + " / " + toLeader + "\n\n" +
@@ -641,7 +647,7 @@ async function trSubmit(){
     await TB("fy_transfers").insert([{
       id: "tf-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
       period_id: PERIOD.id, member_id: m.id, member_name: m.name,
-      from_room: fromNo || null, to_room: String(toRoom.room_no),
+      from_room: fromKey ? roomKeyLabel(fromKey) : null, to_room: roomKeyLabel(toKey),
       from_teacher: fromTeacher, to_teacher: toTeacher,
       from_leaders: fromLeaders === "—" ? null : fromLeaders,
       to_leaders: toLeader,
@@ -650,14 +656,14 @@ async function trSubmit(){
     }]);
 
     await audit("transfer.manage", m.id,
-      { room: fromNo, teacher: fromTeacher, leaders: fromLeaders },
-      { room: String(toRoom.room_no), teacher: toTeacher, leader: toLeader, eff: eff, reason: reason, temp: isNew ? true : undefined });
+      { room: roomKeyLabel(fromKey), teacher: fromTeacher, leaders: fromLeaders },
+      { room: roomKeyLabel(toKey), teacher: toTeacher, leader: toLeader, eff: eff, reason: reason, temp: isNew ? true : undefined });
 
     TR.kid = ""; TR.toRoom = ""; TR.reason = ""; TR.toLeader = ""; TR.q = "";
     TR.newHouse = ""; TR.newNo = ""; TR.newTeacher = "";
     await loadData();
     renderTab();
-    toast(m.name + " 已换到 " + toRoom.room_no + (isNew ? "（临时房）" : "") + " · 归 " + toLeader + " 查" +
+    toast(m.name + " 已换到 " + roomKeyLabel(toKey) + (isNew ? "（临时房）" : "") + " · 归 " + toLeader + " 查" +
       (isNewTeacher ? " · 新老师记得到账号页建号" : ""), "ok");
   }catch(e){
     if(btn){ btn.disabled = false; btn.textContent = "重试换房"; }
