@@ -15,7 +15,7 @@ function roomsOfTeacher(name){
     if(!map[no]){ map[no] = { no: no, house: m.house || "", floor: m.floor || 0, kids: [] }; order.push(no); }
     map[no].kids.push(m);
   });
-  order.sort(function(a, b){ return String(a).localeCompare(String(b), "zh"); });
+  order.sort(function(a, b){ return cmpRoom(map[a], map[b]); });
   return order.map(function(no){
     var r = map[no];
     r.kids.sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
@@ -46,7 +46,8 @@ function roomsAll(){
   order.sort(function(a, b){
     var na = isNsRoomKey(a), nb = isNsRoomKey(b);
     if(na !== nb) return na ? 1 : -1;
-    return String(a).localeCompare(String(b), "zh");
+    if(na && nb) return String(a).localeCompare(String(b), "zh");
+    return cmpRoom(map[a], map[b]);
   });
   return order.map(function(no){
     var r = map[no];
@@ -148,7 +149,7 @@ function missingList(){
     var tx = x.a && x.a.etaDate ? x.a.etaDate + (x.a.etaTime || "99:99") : "9999";
     var ty = y.a && y.a.etaDate ? y.a.etaDate + (y.a.etaTime || "99:99") : "9999";
     if(tx !== ty) return tx < ty ? -1 : 1;
-    return String(x.m.room_no).localeCompare(String(y.m.room_no), "zh");
+    return roomNoCmp(x.m.room_no, y.m.room_no);
   });
   return out;
 }
@@ -695,7 +696,7 @@ function etaGroups(){
       var tx = x.a && x.a.etaDate ? x.a.etaDate + (x.a.etaTime || "99:99") : "9999";
       var ty = y.a && y.a.etaDate ? y.a.etaDate + (y.a.etaTime || "99:99") : "9999";
       if(tx !== ty) return tx < ty ? -1 : 1;
-      return String(x.m.room_no).localeCompare(String(y.m.room_no), "zh");
+      return roomNoCmp(x.m.room_no, y.m.room_no);
     });
     return g;
   });
@@ -998,7 +999,7 @@ function adStatKids(which){
     var tx = x.a && x.a.etaDate ? x.a.etaDate + (x.a.etaTime || "99:99") : "9999";
     var ty = y.a && y.a.etaDate ? y.a.etaDate + (y.a.etaTime || "99:99") : "9999";
     if(tx !== ty) return tx < ty ? -1 : 1;
-    return String(x.m.room_no).localeCompare(String(y.m.room_no), "zh") || (x.m.seq || 0) - (y.m.seq || 0);
+    return roomNoCmp(x.m.room_no, y.m.room_no) || (x.m.seq || 0) - (y.m.seq || 0);
   });
   return out;
 }
@@ -1007,7 +1008,8 @@ function adRateHtml(){
   var all = tally(DB.members);
   var rows = roomsAll().slice().sort(function(a, b){
     if(a.s.rate !== b.s.rate) return a.s.rate - b.s.rate;
-    return String(a.no).localeCompare(String(b.no), "zh");
+    if(a.ns !== b.ns) return a.ns ? 1 : -1;
+    return cmpRoom(a, b);
   });
   var html = adStatHtml(all) +
     '<p class="ameta">' + all.arrived + " / " + all.total + " 已到 · 报到率 " + all.rate +
