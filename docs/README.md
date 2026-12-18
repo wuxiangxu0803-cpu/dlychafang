@@ -53,18 +53,22 @@ cd "E:/wordbuddy产物/2026-12-16-13-14-24/chafang" && python src/build.py
 ## 4. 关键事实速查
 
 ```
-期（当前）      27-2 · 2026-12-13 ~ 2026-12-18 · active · 报到日 12/13（仅此一期；空存档期 26-2 已删）
-线上现有        35 人 / 19 间房 / 27 条住宿 / 140 条查房记录（12-13~12-16 各 35 条）/ 2 条房间问题 / 0 换房 / 1 条报到（已到达，`police` 为空按未录公安网显示）/ 2 条离营（返程未填）/ 0 条来程 / 465 行工资（2026-12）/ 15 行人员联系方式 / 111 条日志（迭代 46 上线后核对）
-账号            16 个（管理员 1 + 队长 2 + 生活老师 13）/ 权限行 4 条（两位队长各带 check.own + record.undo）
-后台菜单        概览 ｜ 管理类（期管理·导入名单·账号与权限·状态与提示词·开关控制·工资查询·导出表格）｜ 导师类（导师房间查询·来程登记·报到登记·返程方式·离营登记）〔迭代 48 顺序〕｜ 队长类（空组）｜ 房间类（房间与分房·营员名单·查房进度·换房）｜ 操作日志
-权限点          20 个（期管理、导入名单、房间与分房、登记换房、账号与权限、状态与提示词、工资查询、开关控制、导出表格、导出工资、全营进度、清空重来、修改记录、删除记录、撤销登记、操作日志、本队查房、报到总览、登记报到、清空离营 `leave.clear`）；生活老师不占权限点，数据范围靠 `bind_key`；工资相关：`wage.manage` 看/填后台工资大表，`wage.export` 在「导出表格」里看/导工资；`leave.clear` 由管理员在账号弹窗勾选给指定队长（默认谁都没有）
+期（当前）      27-3 · 2026-12-20 ~ 2026-12-25 · active（27-2 · 2026-12-13 ~ 12-18 · archived）
+线上现有        27-3：122 人（27-3-001 起连续）/ 62 间房（按楼阁 + 房号，龙宫 9 / 中华龙 2 / 金龙 15 / 银龙 12 / 玉龙 12 / 飞龙 11 / 双龙 1）/ 0 住宿 / 0 查房 / 0 问题 / 0 报到 / 0 换房
+                27-2：35 人 / 19 间房 / 27 条住宿 / 175 条查房记录 / 2 条房间问题；报到 / 来程 / 返程离营 / 工资四表已清零（12/17 21:51）；fy_staff 15 行；线上库 524,288 字节（迭代 53 迁移后）
+                27-3 的 62 间房 teacher_name / teacher_phone 全有值（迁移时从同老师旧房间 / fy_staff 补齐）；extra.coach_phone 待重导带教练电话列的表；飞龙 802 混挂陈通达 / 张腾乐
+账号            34 个（管理员 1 + 队长 4：李波 / 董伟佳 / 王燕淼 / 许婷婷 + 生活老师 29）/ 权限行 8 条（4 位队长各带 check.own + record.undo）
+后台菜单        概览 ｜ 管理类（期管理·导入名单·账号与权限·状态与提示词·开关控制·工资查询·导出表格）｜ 导师类（导师房间查询·来程登记·报到登记·返程方式·离营登记）｜ 队长类（空组）｜ 房间类（房间与分房·营员名单·查房进度·换房）｜ 操作日志
+权限点          20 个（期管理、导入名单、房间与分房、登记换房、账号与权限、状态与提示词、工资查询、开关控制、导出表格、导出工资、全营进度、清空重来、修改记录、删除记录、撤销登记、操作日志、本队查房、报到总览、登记报到、清空离营 `leave.clear`）；生活老师不占权限点，数据范围靠 `bind_key`；`leave.clear` 默认谁都没有，由管理员在账号弹窗勾选给指定队长
+房间唯一键      楼阁 + 房号：前端业务键 `楼阁|房号`（`roomKey` / `roomKeyOf`），库主键 `期-楼阁-房号`（`fy_rooms.id`，`roomIdOf`），显示「楼阁 房号」（`roomKeyLabel` / `roomDisplay`）；`DB.roomMap` / `DB.roomByNo` 兜底老数据；迁移脚本 `deploy/migrate_r53_roomkey.py`
 开关            表 fy_switches（每期每个 key 一行）：check 查房（查房开启/查房完毕）、arrive 报到（开始报到/报到完毕）；默认完毕
 刷新时间        fy_switches 同表 key=rt_admin(后台 60) / rt_leader(队长 60) / rt_teacher(老师 90)，秒，范围 5–3600，按当前期保存
 导师可见字段    fy_switches key=tq_fields（JSON 数组，34 项可选，默认 5 项：姓名/性别/年龄/楼阁/房号；5 项敏感：证件号、营员手机号、监护人有效证件号、教练联系方式、订单号）
 导出表          6 张（①营员每天状态 / ②房间问题 / ③每晚明细 / ④异常汇总 / ⑤换房记录 需 `export.data`；⑥工资 需 `wage.export`，按月导出，导出页可选月份）
-数据服务        systemd chafang-api（127.0.0.1:8787）→ SQLite /opt/chafang/data/chafang.db；新服务器已同时更新 index.html 与 server.py 并重启服务
-访问地址        http://dly.wanlonghuaxue.com/（80，A 记录待改到 47.92.205.226）· http://47.92.205.226/（80）· http://47.92.205.226:32221/（备，需控制台放行）
-备份            服务器 /opt/chafang/data/chafang.db.bak-20261217-before-r47（迭代 47 前）；另有 before-clear-test（12/17 清测试记录前）；迭代 48 上线前已备份 `chafang.db.bak-20261217-before-r48` / `www/index.html.bak-r47` / `server.py.bak-r47`，并导出 `cleared-20261217-r48-test-records.json`（清测试数据前）；另有 before-r46；另有 before-r44 / before-r42 / before-extra / before-okfill-1216 / before-backfill-1216 / before-col；服务器旧版页面 `/opt/chafang/www/index.html.bak-r46`（迭代 46 版页面，另有 .bak-r45 / .bak-r44）；本机 backup_cloud_20261216/；线上产物 md5 aaeee77b…（835,072 字节）
+数据服务        systemd chafang-api（127.0.0.1:8787）→ SQLite /opt/chafang/data/chafang.db；server.py 17,413 字节 md5 d40ae38e…（迭代 48 起未变）
+访问地址        http://dly.wanlonghuaxue.com/（80）· http://47.92.205.226/（80）· http://47.92.205.226:32221/（备）
+线上产物        877,246 字节 md5 1b9e28ebab5ef132d4791ed80c65f186（迭代 53，12/18 20:10 上线；server.py 无改动）
+备份            chafang.db.bak-20261218-before-r53 / www/index.html.bak-r52（迭代 53 前）；before-r52 / bak-r51；before-r51 / bak-r50；before-r50 / bak-r49；before-r49 / bak-r48；before-r48 / bak-r47 / server.py.bak-r47；before-r47 / bak-r46；before-r46 / bak-r45；before-r44 / before-r42 / before-extra / before-okfill-1216 / before-backfill-1216 / before-col；/opt/chafang/deploy/migrate_r53_roomkey.py；本机 backup_cloud_20261216/
 ```
 
 ## 5. 改动纪律

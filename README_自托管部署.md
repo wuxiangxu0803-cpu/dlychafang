@@ -38,6 +38,12 @@
 
 ## 3.1 功能更新记录
 
+- **2026-12-18 20:10 迭代 53：房间唯一键改为「楼阁 + 房号」（同号房不再并成一张卡）**（**已上线**：页面 877,246 字节 md5 `1b9e28ebab5ef132d4791ed80c65f186`；`server.py` 不变；**线上库已迁移**：27-3 房间 25→62 行、27-2 19 行引用改键；备份 `www/index.html.bak-r52`、`chafang.db.bak-20261218-before-r53`；迁移脚本 `/opt/chafang/deploy/migrate_r53_roomkey.py`）：
+  - **问题**：抽查生活老师王影——上传表里负责飞龙 501 / 银龙 101 / 玉龙 101 / 飞龙 101 四间房，手机端只查到银龙 101、飞龙 501 两张卡。根因：营地每栋楼每层都有 101，全系统只拿 `room_no` 当房间标识（`fy_rooms.id = 期-房号`，`27-3-101`），同号房被并成一间（线上 27-3 只 25 行、实际 62 间，老师 / 电话被后写覆盖），前端又按房号分组。
+  - **改法**：前端统一房间键 `roomKey = 楼阁|房号`（分组 / 下钻 / 换房 / 报房间问题 / 生活老师端 / 队长端 / 查房进度 / 导出），显示 `楼阁 房号`；库主键 `fy_rooms.id = 期-楼阁-房号`（`roomIdOf`），`fy_members / fy_stays / fy_room_issues` 的 `room_id` 全部指向新键；`loadData` 建 `DB.roomMap` / `DB.roomByNo` 兜底老数据；`houseNorm` 归一（金龙阁→金龙）。`core.js` / `views.js` / `board.js` / `leader.js` / `transfer.js` / `arrivals_view.js` / `export.js` / `accounts.js` 全链路改动；`server.py` 无改动。
+  - **迁移**：`deploy/migrate_r53_roomkey.py`（幂等，支持 `--dry-run` / `--report`）按成员 `(house, room_no)` 重建 `fy_rooms` 并重算引用，`teacher_phone` 按同老师旧房间 / `fy_staff` 补齐，写审计 `room.migrate`。线上执行：27-3 房间 25→62（`member_room_id_fixed 96`），27-2 `member_room_id_fixed 27 / stays_fixed 27 / issues_fixed 2`，`bad_room_ref []`、`dup_house_room {}`；王影 4 间房（玉龙 101 / 银龙 101 / 飞龙 101 / 飞龙 501）电话均 `15612374550`；`27-3-飞龙-802` 混挂陈通达 / 张腾乐（按多数 + 姓名序记陈通达，需用户确认）。
+  - 用户操作：刷新页面（确认 md5 `1b9e28eb…`）后，生活老师端 / 队长端 / 进度页 / 导出都应按「楼阁 房号」各房独立；重导同一份「第三期分房-生活老师.xlsx」可再补齐教练电话 `extra.coach_phone`。
+
 - **2026-12-18 19:38 迭代 52：教练联系方式没捕捉到（紧邻列 / 合并表头兜底，热修）**（**已上线**：页面 869,310 字节 md5 `39413b9e6d16f4f49524c8b11fc81841`；`server.py` 不变；库结构无改动；备份 `www/index.html.bak-r51`、`chafang.db.bak-20261218-before-r52`）：
   - `RICH_HEAD` 新增「教练电话 / 教练手机号 / 教练手机 / 教练联系电话 / 带队教练电话 / 带队教练联系方式」→ `coach_phone`；`richHeadKey()` 增加「教练 + 电话/联系/手机/号码」兜底（排除营员/孩子/家长/监护人/老师/辅导员/队长）。
   - `richHeadRow()` 新增位置兜底：生活老师 / 教练 的紧邻右列未被其他字段占用、标题含电话类词或为空（合并表头右半格）、且列内确有手机号（≥7 位数字）时，自动认作 `teacher_phone` / `coach_phone`；生活老师电话列同享。

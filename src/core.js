@@ -314,18 +314,17 @@ function roomLabel(no){
   if(!s) return "未分房";
   return isNoStayRoom(s) ? NOSTAY : s + " 房";
 }
-/* 带楼阁的房间显示：「银龙 516」；没传楼阁就去房间表里找，「不住宿」原样 */
+/* 带楼阁的房间显示：「银龙 516」；没传楼阁就去房间表里找，「不住宿」原样。
+   迭代 53：同一房号在不同楼阁是不同房间，优先用传进来的楼阁；没传才按房号兜底查（可能不唯一） */
 function roomDisplay(no, house){
   var n = String(no == null ? "" : no).trim();
   if(!n) return "—";
   if(isNoStayRoom(n)) return NOSTAY;
-  var h = String(house == null ? "" : house).trim();
-  if(!h || h === NOSTAY){
+  var h = houseNorm(house);
+  if(!h){
     try{
-      var rs = (typeof DB !== "undefined" && DB && DB.rooms) || [];
-      for(var i = 0; i < rs.length; i++){
-        if(String(rs[i].room_no) === n){ h = String(rs[i].house || "").trim(); break; }
-      }
+      var r = (DB && DB.roomByNo) ? DB.roomByNo[n] : null;
+      if(r) h = houseNorm(r.house);
     }catch(e){}
   }
   return (h && h !== NOSTAY) ? h + " " + n : n;
@@ -399,6 +398,64 @@ function cmpRoom(a, b){
   }
   if(nx !== ny) return nx - ny;
   return String(x.no).localeCompare(String(y.no));
+}
+/* ============================================================
+   迭代 53 · 房间唯一键 =「楼阁 + 房号」
+   营地同一栋楼里 101 每层都有：飞龙101 / 银龙101 / 玉龙101 是 3 间不同的房。
+   之前全系统只拿 room_no 当房间标识，同号的房被并成一间（房间表只剩 1 行、
+   生活老师端 3 个孩子并成 1 张卡、换房/报修张冠李戴）。
+   统一口径：
+     · roomKey(house, no)   → "飞龙|101"（前端分组、下钻、换房、报修都用它）
+     · roomIdOf(house, no)  → "27-3-飞龙-101"（fy_rooms.id / fy_members.room_id / fy_stays.room_id）
+     · 「不住宿」「未分房」不是真房间，键就是字面值
+   ============================================================ */
+/* 楼阁名归一：去空白，去掉「阁 / 楼 / 馆 / 苑」后缀（表里偶有「金龙阁」）；「不住宿」归空 */
+function houseNorm(h){
+  var s = String(h == null ? "" : h).replace(/[\s\u3000]/g, "");
+  if(!s || s === NOSTAY || /不住宿|走读|通勤/.test(s)) return "";
+  if(HOUSE_ORDER.indexOf(s) >= 0) return s;
+  var b = s.replace(/(阁|楼|馆|苑)$/, "");
+  if(b && HOUSE_ORDER.indexOf(b) >= 0) return b;
+  return s;
+}
+function roomKey(house, no){
+  var n = String(no == null ? "" : no).trim();
+  if(!n) return "未分房";
+  if(isNoStayRoom(n)) return NOSTAY;
+  var h = houseNorm(house);
+  return (h ? h + "|" : "") + n;
+}
+function roomKeyOf(m){ return m ? roomKey(m.house, m.room_no) : ""; }
+function roomIdOf(house, no){
+  var n = String(no == null ? "" : no).trim();
+  var h = houseNorm(house);
+  return PERIOD.id + "-" + (h ? h + "-" : "") + n;
+}
+/* 键拆回 { house, no }：没有楼阁的老数据（键形如 "|101" 或 "101"）house 为空 */
+function roomKeyParts(key){
+  var k = String(key == null ? "" : key).trim();
+  if(!k || k === NOSTAY || k === "未分房") return { house: "", no: k || "未分房" };
+  var i = k.indexOf("|");
+  if(i < 0) return { house: "", no: k };
+  return { house: k.slice(0, i), no: k.slice(i + 1) };
+}
+function roomKeyLabel(key){
+  var p = roomKeyParts(key);
+  if(!p.no || p.no === NOSTAY || p.no === "未分房") return p.no || "未分房";
+  return (p.house ? p.house + " " : "") + p.no;
+}
+/* 按 (楼阁, 房号) 取房间记录：先查 loadData 建好的 DB.roomMap，再按房号兜底（老数据没写楼阁时） */
+function roomByKey(key){
+  var k = String(key == null ? "" : key).trim();
+  if(!k) return null;
+  try{
+    if(DB && DB.roomMap && DB.roomMap[k]) return DB.roomMap[k];
+    if(DB && DB.roomByNo){
+      var p = roomKeyParts(k);
+      if(p.no && p.no !== NOSTAY && DB.roomByNo[p.no]) return DB.roomByNo[p.no];
+    }
+  }catch(e){}
+  return null;
 }
 /* 查房口径：所有孩子都要查，不住宿的按「不住宿」这一组算；函数名保留，调用处不用改 */
 function stayMembers(list){ return (list || []).slice(); }
@@ -880,25 +937,46 @@ async function loadData(){
   var trans = await sel("fy_transfers", "period_id", PERIOD.id);
   mems = mems.filter(function(m){ return !m.deleted; });
   trans = (trans || []).filter(function(t){ return !t.deleted; });
+  rooms = (rooms || []).map(function(r){
+    /* 迭代 53：楼阁名归一（「金龙阁」→「金龙」），并给每间房挂上唯一键 */
+    r.house = houseNorm(r.house) || (r.house ? String(r.house).trim() : "");
+    r.key = roomKey(r.house, r.room_no);
+    return r;
+  });
   rooms.sort(function(a, b){
-    if((a.floor || 0) !== (b.floor || 0)) return (a.floor || 0) - (b.floor || 0);
-    return roomNoCmp(a.room_no, b.room_no);
+    var ha = houseRank(a.house), hb = houseRank(b.house);
+    if(ha !== hb) return ha - hb;
+    var rc = roomNoCmp(a.room_no, b.room_no);
+    if(rc) return rc;
+    return cmpHouse(a.house, b.house);
   });
   mems.sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
   trans.sort(function(a, b){ return String(b.at_time || "").localeCompare(String(a.at_time || "")); });
   DB.rooms = rooms;
+  DB.roomMap = {};
+  DB.roomByNo = {};
+  rooms.forEach(function(r){
+    DB.roomMap[r.key] = r;
+    var no = String(r.room_no == null ? "" : r.room_no);
+    if(!DB.roomByNo[no]) DB.roomByNo[no] = r;   /* 老接口按房号兜底用 */
+  });
   DB.members = mems;
   DB.stays = stays;
   DB.transfers = trans;
   DB.ready = true;
   return DB;
 }
-function membersOfRoom(roomNo){
-  return DB.members.filter(function(m){ return String(m.room_no) === String(roomNo); });
+/* 迭代 53：membersOfRoom / leadersOfRoom 收「房间键」（如 "飞龙|101"），不再只收房号；
+   传纯房号也能用：先按键查，查不到再按房号匹配（兼容老调用） */
+function membersOfRoom(keyOrNo){
+  var k = String(keyOrNo == null ? "" : keyOrNo);
+  var hit = DB.members.filter(function(m){ return roomKeyOf(m) === k; });
+  if(hit.length || k.indexOf("|") >= 0 || k === NOSTAY || k === "未分房") return hit;
+  return DB.members.filter(function(m){ return String(m.room_no || "") === k; });
 }
-function leadersOfRoom(roomNo){
+function leadersOfRoom(keyOrNo){
   var s = [];
-  membersOfRoom(roomNo).forEach(function(m){
+  membersOfRoom(keyOrNo).forEach(function(m){
     if(m.leader_name && s.indexOf(m.leader_name) < 0) s.push(m.leader_name);
   });
   return s;
@@ -968,11 +1046,9 @@ function tqSelected(){
 }
 function tqAttr(m, key){
   if(key === "teacher_phone"){
-    var rn = String(m.room_no || "");
-    for(var i = 0; i < DB.rooms.length; i++){
-      if(String(DB.rooms[i].room_no) === rn) return DB.rooms[i].teacher_phone || "";
-    }
-    return "";
+    /* 迭代 53：按 (楼阁, 房号) 取这间房的生活老师电话；同房号不同楼阁不会串号 */
+    var r = roomByKey(roomKeyOf(m));
+    return r ? (r.teacher_phone || "") : "";
   }
   if(key === "stay_flag") return isNoStay(m) ? "不住宿" : "住宿";
   if(key === "age") return (m.age != null && m.age !== "") ? m.age + " 岁" : "";
@@ -1000,21 +1076,23 @@ function tqTeachers(){
   out.sort(function(a, b){ return String(a).localeCompare(String(b), "zh-Hans-CN"); });
   return out;
 }
+/* 迭代 53：生活老师名下的房间按「楼阁 + 房号」分组——王影带 飞龙501 / 银龙101 / 玉龙101 / 飞龙101
+   要看到 4 张房卡，不能把 3 个 101 并成一张（之前按房号分组合并，只剩 2 张卡） */
 function tqRoomsOf(teacherName){
   var want = String(teacherName || "").trim(), map = {}, order = [];
   DB.members.forEach(function(m){
     if(String(m.teacher_name || "").trim() !== want) return;
-    var no = String(m.room_no || "未分房");
-    if(!map[no]){ map[no] = { no: no, house: m.house || "", kids: [] }; order.push(no); }
-    map[no].kids.push(m);
+    var k = roomKeyOf(m), p = roomKeyParts(k);
+    if(!map[k]){ map[k] = { key: k, no: p.no, house: p.house, kids: [] }; order.push(k); }
+    map[k].kids.push(m);
   });
   order.sort(function(a, b){
     return cmpRoom(map[a], map[b]);
   });
-  return order.map(function(no){
-    var r = map[no];
+  return order.map(function(k){
+    var r = map[k];
     r.kids.sort(function(a, b){ return (a.seq || 0) - (b.seq || 0); });
-    r.label = isNoStayRoom(r.no) ? NOSTAY : ((r.house && r.house !== NOSTAY) ? r.house + " " + r.no : r.no);
+    r.label = (isNoStayRoom(r.no) || r.no === "未分房") ? r.no : roomDisplay(r.no, r.house);
     return r;
   });
 }
