@@ -15,7 +15,7 @@ function modalClose(){
 function modal(cfg){
   var m = $("modal");
   if(!m) return;
-  m.innerHTML = '<div class="mbox">' +
+  m.innerHTML = '<div class="mbox' + (cfg.wide ? " wide" : "") + '">' +
     '<h3>' + esc(cfg.title || "") + "</h3>" +
     (cfg.sub ? '<p class="msub">' + cfg.sub + "</p>" : "") +
     '<div class="mbody">' + (cfg.body || "") + "</div>" +
@@ -618,6 +618,7 @@ var AUD_ACT = {
   "leave.clear": "清空离营状态",
   "leave.admin.clear": "后台清除离营状态",
   "wage.save": "保存工资表",
+  "member.edit": "修改营员信息",
   "room.assign": "校准房号",
   "transfer.manage": "登记换房",
   "period.manage": "期管理",
@@ -714,6 +715,11 @@ function auditBrief(r){
     var wasLeft = b.left_at ? "（原离营时间 " + (typeof lvMDHM === "function" ? lvMDHM(b.left_at) : b.left_at) +
       (b.by ? " · 登记人 " + b.by : "") + "）" : "";
     return (act === "leave.admin.clear" ? "后台清除离营状态" : "清空离营状态") + "，回到未离营" + wasLeft;
+  }
+  if(act === "member.edit"){
+    var mch = a.changed || [];
+    return (b.name && a.name && b.name !== a.name ? "「" + b.name + "」→「" + a.name + "」 · " : "") +
+      (mch.length ? "改了 " + mch.join("、") : "无改动") + (a.room_moved ? "（房号有变动）" : "");
   }
   if(act === "wage.save") return "保存工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人 × " + (a.days || 0) + " 天 / " + (a.rows || 0) + " 格）";
   if(act === "transfer.manage" || act === "transfer.create")

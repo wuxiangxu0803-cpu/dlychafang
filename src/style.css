@@ -828,3 +828,15 @@ tr.grp:hover td{background:#F1F5FD}
   .agrid.three .acard2 span{font-size:10.5px}
   .astat.three .ac i{font-size:10px}
 }
+
+/* ---------- 迭代 56：营员名单全字段宽表 + 修改弹窗 ---------- */
+.memwrap{max-width:100%}
+.memtb th.memnm,.memtb td.memnm{position:sticky;left:0;background:#fff;z-index:1;box-shadow:2px 0 0 var(--line2)}
+.memtb th.memnm{background:#FAFBFD;z-index:2}
+.memtb td.wrap{white-space:normal;min-width:160px;max-width:280px;line-height:1.5}
+.mgrp{margin:16px 0 2px;font-size:12.5px;font-weight:600;color:var(--ink);padding-bottom:4px;border-bottom:1px solid var(--line2)}
+.mgrid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.mgrid2 .fld{margin-top:10px}
+.mgrid2 .fld textarea{min-height:54px}
+.mbox.wide{max-width:780px}
+@media(max-width:640px){.mgrid2{grid-template-columns:1fr}}
