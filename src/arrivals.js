@@ -237,8 +237,10 @@ async function clearArrival(mid, actor){
     if(actor.role === "leader"){
       if(String(m.leader_name || "").trim() !== String(actor.bind_key || actor.name || "").trim())
         throw new Error("这个孩子不在你队里，清空不了");
-    }else if(actor.role !== "admin" && actor.role !== "teacher" && !(actor.role === "staff" && can("arrive.manage"))){
-      throw new Error("没有清空报到状态的权限");
+    }else if(actor.role !== "admin" && actor.role !== "teacher" &&
+      !(actor.role === "staff" && (can("arrive.manage") || can("status.clear")))){
+      /* 迭代 54：后台清除报到状态走「清除登记状态」权限 status.clear */
+      throw new Error("没有清除报到状态的权限（找管理员在「账号与权限」里勾上「清除登记状态」）");
     }
   }
   var cur = DB.arrivals[mid] || null;
