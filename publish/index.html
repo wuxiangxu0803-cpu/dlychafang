@@ -11098,8 +11098,8 @@ async function renderWageAdmin(){
       days.forEach(function(d){
         var r = map[s.key + "|" + d] || {};
         /* 迭代 48：数字格改成纯文字输入（inputmode=decimal 调数字键盘），不要上下调整的步进按钮 */
-        html += '<td><input class="wgin" type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|d") + '" value="' + esc(r.day_amt == null ? "" : r.day_amt) + '"></td>' +
-          '<td><input class="wgin" type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-wg="' + esc(s.key + "|" + d + "|n") + '" value="' + esc(r.night_amt == null ? "" : r.night_amt) + '"></td>';
+        html += '<td><input class="wgin" type="text" inputmode="decimal" autocomplete="off" data-wg="' + esc(s.key + "|" + d + "|d") + '" value="' + esc(r.day_amt == null ? "" : r.day_amt) + '"></td>' +
+          '<td><input class="wgin" type="text" inputmode="decimal" autocomplete="off" data-wg="' + esc(s.key + "|" + d + "|n") + '" value="' + esc(r.night_amt == null ? "" : r.night_amt) + '"></td>';
       });
       html += '<td class="wgsumc" data-wgsum="' + esc(s.key + "|d") + '">¥0</td><td class="wgsumc" data-wgsum="' + esc(s.key + "|n") + '">¥0</td><td class="wgsumc" data-wgsum="' + esc(s.key + "|t") + '">¥0</td></tr>';
     });
