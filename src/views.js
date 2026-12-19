@@ -594,6 +594,31 @@ var RICH_HEAD = {
 var RICH_CORE = ["name", "gender", "age", "house", "room", "teacher", "teacher_phone", "leader"];
 var RICH_LABEL = { name: "姓名", gender: "性别", age: "年龄", house: "楼阁", room: "房号", teacher: "生活老师", teacher_phone: "生活老师联系方式", leader: "队长" };
 function cleanCell(v){ return String(v == null ? "" : v).replace(/[\r\n]+/g, " ").replace(/[\s\u3000]+/g, " ").trim(); }
+/* 迭代 61：营种分界行 —— 分房表里有时会插一行只有「1：4营」「不住宿营：1：2营」这类分界文字、
+   没有任何营员信息的行（自己做的营种分隔线）；导入时整行忽略，只认有营员信息的行。
+   sepTextLike 判断一格文字像不像分界/合计文字；isSepRow 要求整行所有非空格子都像分界文字才算分界行
+   （只要有一格是正常营员信息——姓名、性别、房号、老师等——就不算，避免误伤真实营员）。 */
+function sepTextLike(v){
+  var s = cleanCell(v).replace(/[\s\u3000]/g, "");
+  if(!s || s.length > 30) return false;
+  if(/^(合计|总计|小计|共计|人数|备注|说明|共\s*[0-9０-９]+\s*人)[:：]?/.test(s)) return true;
+  if(/[:：]/.test(s)) return true;
+  if(/^(不?住宿|走读|通勤|营种|分组|分类|分隔|分界)/.test(s) && s.length <= 12) return true;
+  if(/[0-9０-９]/.test(s) && /营|住宿|走读|通勤|期|组/.test(s)) return true;
+  if(/^[0-9０-９]+([、.．\-－—~～]|$)/.test(s)) return true;
+  if(s.length >= 3 && /营$/.test(s)) return true;
+  return false;
+}
+function isSepRow(row, map){
+  var any = false;
+  for(var c = 0; c < row.length; c++){
+    var v = cleanCell(row[c]);
+    if(!v) continue;
+    if(!sepTextLike(v)) return false;
+    any = true;
+  }
+  return any;
+}
 /* 宽表表头 → 字段 key：先精确匹配；队长列再兜底兼容各种写法（「队长」「所属队长」「营员带队队长」…），
    带电话 / 联系 / 手机的列不算（避免「队长联系方式」被当成队长姓名） */
 function richHeadKey(v){
@@ -701,7 +726,7 @@ function fillMergedCells(arr, ws, headIdx, map){
   return out;
 }
 function parseRichSheet(arr, heads, ws){
-  var map = heads.map, rows = [], dups = [], seen = {}, skipped = 0, stayNote = [];
+  var map = heads.map, rows = [], dups = [], seen = {}, skipped = 0, stayNote = [], sepRows = [];
   /* 迭代 60：数据区任意列的合并单元格 = 这几个孩子共同的信息（房间 / 楼阁 / 生活老师 / 生活老师联系方式 / 队长 / 教练 / 营种 …），
      统一按合并区补到每一行（替代迭代 50 只给队长列做的 leadFill） */
   var mf = fillMergedCells(arr, ws, heads.headIdx, map);
@@ -709,7 +734,9 @@ function parseRichSheet(arr, heads, ws){
   for(var r = heads.headIdx + 1; r < arr.length; r++){
     var row = arr[r] || [];
     var name = cleanCell(map.name != null ? row[map.name] : "").replace(/[\s\u3000]/g, "");
-    if(!name){ skipped++; continue; }
+    if(!name){ if(isSepRow(row, map)) sepRows.push(r + 1); skipped++; continue; }
+    /* 迭代 61：整行只有「1：4营」「不住宿营：1：2营」这类营种分界文字 → 忽略，不当营员 */
+    if(isSepRow(row, map)){ sepRows.push(r + 1); continue; }
     if(seen[name]){
       dups.push({ name: name, first: seen[name].row, dup: r + 1 });
       continue;
@@ -795,7 +822,7 @@ function parseRichSheet(arr, heads, ws){
     fileName: IMPORT.fileName, headIdx: heads.headIdx, map: map, rows: rows, dups: dups,
     skipped: skipped, stayNote: stayNote, matched: matched, added: added, changed: changed,
     extraChanged: extraChangedCnt, extraKeys: extraKeys, missing: missing,
-    mergeFilled: mf.count, mergeCols: mf.cols
+    mergeFilled: mf.count, mergeCols: mf.cols, sepRows: sepRows
   };
   renderRichPreview();
 }
@@ -835,6 +862,10 @@ function renderRichPreview(){
       ? '<div class="note ok" style="margin-top:10px"><b>队长列：</b>表里 ' + leadN + " / " + R.rows.length + " 人有队长，共 " + leadVals.length +
         " 位：" + esc(leadVals.slice(0, 12).join("、")) + (leadVals.length > 12 ? " 等" : "") + "</div>"
       : '<div class="note bad" style="margin-top:10px"><b>识别到「队长」列，但这一列整列都是空的</b>，导入后孩子会没有队长；请检查表格最后一列是否填了名字。</div>';
+  }
+  if(R.sepRows && R.sepRows.length){
+    html += '<div class="note ok" style="margin-top:10px"><b>已忽略 ' + R.sepRows.length + ' 行营种分界行</b>（只有分界文字、没有营员信息，如「1：4营」「不住宿营：1：2营」，第 ' +
+      R.sepRows.slice(0, 12).join("、") + (R.sepRows.length > 12 ? " 等" : "") + ' 行），不会当成营员导入</div>';
   }
   if(R.mergeFilled){
     html += '<div class="note ok" style="margin-top:10px"><b>合并单元格已自动补齐：</b>表里 ' +
@@ -1037,12 +1068,14 @@ function parseSheet(arr, ws){
   /* 迭代 60：旧表同样按合并单元格补齐共同信息 */
   var mfOld = fillMergedCells(arr, ws, headIdx, map);
   if(mfOld.arr !== arr) arr = mfOld.arr;
-  var rooms = {}, members = [], warns = [], errs = [], nameSeen = {};
+  var rooms = {}, members = [], warns = [], errs = [], nameSeen = {}, sepRows = [];
   var seq = 0, noStayCnt = 0;
   for(var r = headIdx + 1; r < arr.length; r++){
     var row = arr[r] || [];
     var name = String(map.name != null ? row[map.name] : "").replace(/[\s\u3000]/g, "");
-    if(!name) continue;
+    if(!name){ if(isSepRow(row, map)) sepRows.push(r + 1); continue; }
+    /* 迭代 61：整行只有营种分界文字 → 忽略 */
+    if(isSepRow(row, map)){ sepRows.push(r + 1); continue; }
     seq++;
     // 「不住宿」写在楼阁或房号任意一格都算，这是正常情况，不报警也不建房间
     var rawRoom = String(map.room != null ? row[map.room] : "").trim();
@@ -1116,7 +1149,7 @@ function parseSheet(arr, ws){
   var ids = {};
   members.forEach(function(m){ ids[m.id] = 1; });
 
-  IMPORT.model = { members: members, rooms: roomArr, warns: warns, errs: errs, headIdx: headIdx, map: map, fileName: IMPORT.fileName, seq: seq, noStay: noStayCnt, page: 0 };
+  IMPORT.model = { members: members, rooms: roomArr, warns: warns, errs: errs, headIdx: headIdx, map: map, fileName: IMPORT.fileName, seq: seq, noStay: noStayCnt, page: 0, sepRows: sepRows };
   renderImportPreview();
 }
 
@@ -1158,6 +1191,10 @@ function renderImportPreview(){
   }
   html += "</div>";
 
+  if(M.sepRows && M.sepRows.length){
+    html += '<div class="note ok" style="margin-top:10px"><b>已忽略 ' + M.sepRows.length + ' 行营种分界行</b>（只有分界文字、没有营员信息，第 ' +
+      M.sepRows.slice(0, 12).join("、") + (M.sepRows.length > 12 ? " 等" : "") + ' 行），不会当成营员导入</div>';
+  }
   if(M.errs.length){
     html += '<div class="note bad" style="margin-top:12px"><b>有 ' + M.errs.length + " 处必须修掉才能导入</b><br>" +
       M.errs.slice(0, 8).map(esc).join("<br>") + (M.errs.length > 8 ? "<br>…还有 " + (M.errs.length - 8) + " 条" : "") + "</div>";
