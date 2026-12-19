@@ -611,9 +611,12 @@ var AUD_ACT = {
   "roster.sync": "安全同步分房表",
   "tq.save": "导师查询字段设置",
   "leave.plan": "填写返程方式",
+  "leave.plan.clear": "清除返程方式",
   "pickup.save": "填写来程方式",
+  "pickup.clear": "清除来程方式",
   "leave.mark": "登记离营",
   "leave.clear": "清空离营状态",
+  "leave.admin.clear": "后台清除离营状态",
   "wage.save": "保存工资表",
   "room.assign": "校准房号",
   "transfer.manage": "登记换房",
@@ -702,11 +705,15 @@ function auditBrief(r){
     (a.plan_other ? "：" + a.plan_other : "");
   if(act === "pickup.save") return "来程方式 " + (a.plan_modeName || a.plan_mode || "") +
     (a.plan_time ? " · " + a.plan_time : "") + (a.plan_other ? "：" + a.plan_other : "");
+  if(act === "pickup.clear") return "清除来程方式" + (b.plan_modeName
+    ? "（原 " + b.plan_modeName + (b.plan_time ? " · " + b.plan_time : "") + (b.plan_other ? "：" + b.plan_other : "") + "）" : "");
+  if(act === "leave.plan.clear") return "清除返程方式" + (b.plan_modeName
+    ? "（原 " + b.plan_modeName + (b.plan_time ? " · " + b.plan_time : "") + (b.plan_other ? "：" + b.plan_other : "") + "）" : "");
   if(act === "leave.mark") return "记为已离营" + (a.by ? " · 登记人 " + a.by : "");
-  if(act === "leave.clear"){
+  if(act === "leave.clear" || act === "leave.admin.clear"){
     var wasLeft = b.left_at ? "（原离营时间 " + (typeof lvMDHM === "function" ? lvMDHM(b.left_at) : b.left_at) +
       (b.by ? " · 登记人 " + b.by : "") + "）" : "";
-    return "清空离营状态，回到未离营" + wasLeft;
+    return (act === "leave.admin.clear" ? "后台清除离营状态" : "清空离营状态") + "，回到未离营" + wasLeft;
   }
   if(act === "wage.save") return "保存工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人 × " + (a.days || 0) + " 天 / " + (a.rows || 0) + " 格）";
   if(act === "transfer.manage" || act === "transfer.create")

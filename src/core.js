@@ -32,7 +32,8 @@ var PERMS = [
   ["check.own",      "本队查房",   "使用队长端记录"],
   ["arrive.view",    "报到总览",   "看全营报到进度与明细"],
   ["arrive.manage",  "登记报到",   "后台代生活老师登记到达"],
-  ["leave.clear",    "清空离营",   "队长可把本队已离营的孩子清空回未离营"]
+  ["leave.clear",    "清空离营",   "队长可把本队已离营的孩子清空回未离营"],
+  ["status.clear",   "清除登记状态", "后台可清除来程 / 报到 / 返程 / 离营已填状态，让生活老师重填（需单独配给账号）"]
 ];
 var PLABEL = {};
 PERMS.forEach(function(p){ PLABEL[p[0]] = p[1]; });
@@ -47,7 +48,7 @@ var VIEW_TAB = "fy_view_tab";
 var RO_BLOCK = {
   "roster.import": 1, "room.assign": 1, "transfer.manage": 1,
   "account.manage": 1, "record.clear": 1, "record.edit": 1, "record.del": 1, "record.undo": 1, "check.own": 1, "arrive.manage": 1,
-  "leave.clear": 1, "status.manage": 1, "live.manage": 1
+  "leave.clear": 1, "status.manage": 1, "live.manage": 1, "status.clear": 1
 };
 var DB = { rooms: [], members: [], stays: [], transfers: [], checks: 0, ready: false, arrivals: {} };
 

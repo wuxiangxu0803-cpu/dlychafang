@@ -596,6 +596,9 @@ async function tSaveKid(m){
    ============================================================ */
 var A = { q: "", filter: "all" };
 
+/* 迭代 54：后台清除报到状态需要「清除登记状态」权限（status.clear） */
+function arCanClear(){ return can("status.clear"); }
+
 function viewArrivals(){
   if(!DB.ready) return '<div class="empty"><b>正在读取名单</b>稍等一下</div>';
   if(!DB.members.length){
@@ -852,8 +855,9 @@ function paintMissing(){
     box.innerHTML = '<div class="empty">' + (q ? "没搜到" : "全员到齐，可以开营了") + "</div>";
     return;
   }
+  var canClr = arCanClear();
   var html = '<div class="tblwrap" style="border:0"><table><thead><tr><th>孩子</th><th>房间</th>' +
-    "<th>生活老师</th><th>队长</th><th>状态</th><th>备注</th></tr></thead><tbody>";
+    "<th>生活老师</th><th>队长</th><th>状态</th><th>备注</th>" + (canClr ? "<th>操作</th>" : "") + "</tr></thead><tbody>";
   list.forEach(function(x){
     var a = x.a, pill, sub = "";
     if(!a){
@@ -876,7 +880,9 @@ function paintMissing(){
         relText(a.firstAt || a.atTime) +
         (a.firstAt && a.atTime && String(a.atTime) !== String(a.firstAt) ? " · 改于 " + relText(a.atTime) : "") +
         "</div>" : "") +
-      "</td></tr>";
+      "</td>" +
+      (canClr ? "<td>" + (a ? '<button type="button" class="ldclr" data-arclr="' + esc(x.m.id) + '">清除</button>' : "—") + "</td>" : "") +
+      "</tr>";
   });
   box.innerHTML = html + "</tbody></table></div>";
 }
@@ -936,6 +942,7 @@ function adKidLine(m){
     '<div class="ardk1"><b>' + esc(m.name) + "</b><span>" + esc(m.code || "") +
       (m.gender ? " · " + esc(m.gender) : "") + (m.age ? " · " + esc(m.age) + " 岁" : "") + "</span></div>" +
     adPill(m) +
+    (arCanClear() && DB.arrivals[m.id] ? '<button type="button" class="ldclr" data-arclr="' + esc(m.id) + '">清除</button>' : "") +
     (bits.length ? '<div class="ardk3">' + esc(bits.join(" · ")) + "</div>" : "") +
     "</div>";
 }
@@ -961,6 +968,7 @@ function adKidWide(m){
     '<div class="ardk1"><b>' + esc(m.name) + "</b><span>" + esc(m.code || "") +
       (m.gender ? " · " + esc(m.gender) : "") + (m.age ? " · " + esc(m.age) + " 岁" : "") + "</span></div>" +
     adPill(m) +
+    (arCanClear() && a ? '<button type="button" class="ldclr" data-arclr="' + esc(m.id) + '">清除</button>' : "") +
     '<div class="ardk3">' + esc(meta) + "</div>" +
     (bits.length ? '<div class="ardk3">' + esc(bits.join(" · ")) + "</div>" : "") +
     "</div>";
@@ -1157,6 +1165,8 @@ function paintADetail(){
         if(t.getAttribute){
           if(t.getAttribute("data-close")) return closeADetail();
           if(t.getAttribute("data-back")) return backDetail();
+          var arclr = t.getAttribute("data-arclr");
+          if(arclr) return arAskClear(arclr, t);
           var no = t.getAttribute("data-room");
           if(no) return pushDetail({ kind: "room", no: String(no) });
         }
@@ -1177,6 +1187,29 @@ function openStat(which){ AD.hist = [{ kind: "stat", which: String(which) }]; pa
 function pushDetail(v){ AD.hist.push(v); paintADetail(); }
 function backDetail(){ AD.hist.pop(); paintADetail(); }
 function closeADetail(){ AD.hist = []; paintADetail(); }
+
+/* ---------- 后台清除报到状态（迭代 54） ----------
+   需要「清除登记状态」权限 status.clear；软删这条记录，回到「未登记」，生活老师端可重新登记 */
+async function arAskClear(mid, btn){
+  if(!can("status.clear")) return toast("没有「清除登记状态」权限，找管理员在「账号与权限」里勾上", "bad");
+  var m = arrMember(mid);
+  if(!m) return toast("找不到这个孩子", "bad");
+  var a = DB.arrivals[mid];
+  if(!a) return toast("这个孩子现在没有报到记录", "");
+  var ok = window.confirm("清除「" + m.name + "」的报到状态？\n\n当前状态：" + arrStateName(a) +
+    "\n清空后回到「未登记」，生活老师可以重新登记。");
+  if(!ok) return;
+  if(btn){ btn.disabled = true; btn.textContent = "清除中…"; }
+  try{
+    await clearArrival(mid, auth.me);
+    toast("已清除 · " + m.name + " 回到未登记", "ok");
+    paintArrivals();
+    paintADetail();
+  }catch(e){
+    toast("清除失败：" + (e.message || "网络异常"), "bad");
+    if(btn){ btn.disabled = false; btn.textContent = "清除"; }
+  }
+}
 
 /* ---------- 绑定 ---------- */
 function wireArrivals(){
@@ -1212,6 +1245,8 @@ function wireArrivals(){
       var t = e.target;
       while(t && t !== box){
         if(t.getAttribute){
+          var arclr = t.getAttribute("data-arclr");
+          if(arclr) return arAskClear(arclr, t);
           var rm = t.getAttribute("data-room");
           if(rm) return openRoom(rm);
           var tc = t.getAttribute("data-teach");
