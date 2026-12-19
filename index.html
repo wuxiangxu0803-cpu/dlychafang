@@ -3121,6 +3121,7 @@ var RICH_HEAD = {
   "辅导员电话": "teacher_phone", "辅导员手机号": "teacher_phone", "房间": "room_type",
   "营员队长": "leader", "带队队长": "leader", "队长": "leader", "队长姓名": "leader", "带队": "leader",
   "营种": "camp_type", "是否住宿": "stay_flag", "订单号": "order_no", "营员马甲": "vest",
+  "马甲": "vest", "马甲尺码": "vest", "马甲型号": "vest", "马甲号": "vest", "营员马甲尺码": "vest", "营员马甲型号": "vest",
   "出生日期": "birth", "证件号": "id_no", "证件类型": "id_type",
   "身高": "height", "鞋码": "shoe", "滑雪类型": "ski_type", "滑雪等级": "ski_level",
   "监护人姓名": "guardian", "营员手机号": "kid_phone", "监护人有效证件号": "guardian_id",
@@ -3139,6 +3140,8 @@ function cleanCell(v){ return String(v == null ? "" : v).replace(/[\r\n]+/g, " "
 function richHeadKey(v){
   if(v in RICH_HEAD) return RICH_HEAD[v];
   if(/队长|带队/.test(v) && !/电话|联系|手机|号码/.test(v)) return "leader";
+  /* 迭代 58：营员马甲列兼容各种写法（「马甲」「马甲尺码」「营员马甲（必填）」…），电话类列不算 */
+  if(/马甲/.test(v) && !/电话|联系|手机|号码/.test(v)) return "vest";
   /* 迭代 52：教练电话列兼容各种写法（「教练电话」「教练联系方式（必填）」「教练手机号」…），
      带电话 / 联系 / 手机 / 号码且指教练的列归 coach_phone；营员手机号 / 生活老师电话 / 队长电话不误判 */
   if(/教练/.test(v) && /电话|联系|手机|号码/.test(v) && !/营员|孩子|家长|监护人|老师|辅导员|队长/.test(v)) return "coach_phone";
@@ -3985,8 +3988,9 @@ function openMemberEdit(mid){
     '<label class="fld"><span>楼阁</span><input data-memf="house" list="memHouses" value="' + esc(isNoStay(m) ? "" : (m.house || "")) + '" placeholder="例如：龙宫"></label>' +
     '<label class="fld"><span>房号</span><input data-memf="room_no" value="' + esc(m.room_no || "") + '" placeholder="例如：701；不住宿填「不住宿」"></label>' +
     '<label class="fld"><span>生活老师</span><input data-memf="teacher_name" list="memTeachers" value="' + esc(m.teacher_name || "") + '"></label>' +
+    '<label class="fld"><span>生活老师联系方式</span><input data-memf="teacher_phone" type="tel" inputmode="tel" value="' + esc(tqAttr(m, "teacher_phone")) + '" placeholder="例如：13800000000"></label>' +
     '<label class="fld"><span>队长</span><input data-memf="leader_name" list="memLeaders" value="' + esc(m.leader_name || "") + '"></label>' +
-    '</div><p class="hint" style="margin:8px 0 0">房号填「不住宿」= 走读；改楼阁 / 房号会把孩子挪到新房间（房间不存在会自动建），原房间的查房记录不删；生活老师没手动改的话会跟新房间的老师走。换房仍建议用「房间类 → 换房」以留下换房流水。</p>';
+    '</div><p class="hint" style="margin:8px 0 0">房号填「不住宿」= 走读；改楼阁 / 房号会把孩子挪到新房间（房间不存在会自动建），原房间的查房记录不删；生活老师没手动改的话会跟新房间的老师走。换房仍建议用「房间类 → 换房」以留下换房流水。生活老师联系方式 = 这位老师名下房间的电话，改了会同步到该老师的所有房间和工资表联系方式。</p>';
   var defs = memExtraDefs(m);
   var groups = [], gmap = {};
   defs.forEach(function(f){
@@ -4046,6 +4050,11 @@ async function saveMemberEdit(btn, m){
   if(!ns && nNo && !nHouse) return modalErr("填了房号，还要填楼阁（例如 龙宫、飞龙）");
   if(!ns && !nNo && nHouse) return modalErr("填了楼阁，还要填房号；不住宿就把房号填「不住宿」");
   var teacher = val("teacher_name");
+  var tpNew = val("teacher_phone");
+  if(tpNew && !/^[0-9+\-\s()（）]{5,25}$/.test(tpNew)) return modalErr("生活老师联系方式填电话格式（数字、+、-、空格），例如 13800000000");
+  if(tpNew && !teacher) return modalErr("填了生活老师联系方式，还要填「生活老师」姓名");
+  var tpOld = tqAttr(m, "teacher_phone");
+  var tpChanged = tpNew !== tpOld;
   var leader = val("leader_name");
   var oldTeacher = cleanCell(m.teacher_name || "");
   var exOld = (m.extra && typeof m.extra === "object") ? m.extra : {};
@@ -4068,6 +4077,7 @@ async function saveMemberEdit(btn, m){
   diff("楼阁", oldHouseDisp, ns ? NOSTAY : nHouse);
   diff("房号", oldNoDisp, ns ? NOSTAY : nNo);
   diff("生活老师", m.teacher_name || "", teacher);
+  if(tpChanged) diff("生活老师联系方式", tpOld, tpNew);
   diff("队长", m.leader_name || "", leader);
   defs.forEach(function(f){ diff(f.label, exOld[f.key] == null ? "" : exOld[f.key], exNew[f.key]); });
   if(!changed.length){ modalClose(); toast("没有改动", ""); return; }
@@ -4082,7 +4092,7 @@ async function saveMemberEdit(btn, m){
     if(!targetRoom){
       targetRoom = { id: roomIdOf(nHouse, nNo), period_id: PERIOD.id, house: nHouse,
         floor: parseInt(String(nNo).charAt(0), 10) || null, room_no: nNo,
-        teacher_name: teacher || null, teacher_phone: null, active: true, __new: true };
+        teacher_name: teacher || null, teacher_phone: tpChanged ? (tpNew || null) : null, active: true, __new: true };
     }else if(roomMoved && teacher === oldTeacher && targetRoom.teacher_name){
       teacher = String(targetRoom.teacher_name);
       diff("生活老师", m.teacher_name || "", teacher);
@@ -4097,16 +4107,16 @@ async function saveMemberEdit(btn, m){
     else { patch.room_id = null; patch.room_no = ns ? NOSTAY : ""; patch.house = null; }
   }
   var before = { name: m.name, gender: m.gender || "", age: m.age == null ? "" : m.age, code: m.code || "",
-    house: oldHouseDisp, room_no: oldNoDisp, teacher_name: m.teacher_name || "", leader_name: m.leader_name || "", extra: exOld };
+    house: oldHouseDisp, room_no: oldNoDisp, teacher_name: m.teacher_name || "", teacher_phone: tpOld, leader_name: m.leader_name || "", extra: exOld };
   var after = { name: name, gender: gender, age: age == null ? "" : age, code: code,
-    house: ns ? NOSTAY : nHouse, room_no: ns ? NOSTAY : nNo, teacher_name: teacher, leader_name: leader,
+    house: ns ? NOSTAY : nHouse, room_no: ns ? NOSTAY : nNo, teacher_name: teacher, teacher_phone: tpNew, leader_name: leader,
     changed: changed, detail: detail, room_moved: roomMoved || undefined };
   btn.disabled = true; btn.textContent = "保存中…";
   try{
     if(roomMoved && targetRoom && targetRoom.__new){
       var roomRow = { id: targetRoom.id, period_id: targetRoom.period_id, house: targetRoom.house,
         floor: targetRoom.floor, room_no: targetRoom.room_no, teacher_name: targetRoom.teacher_name,
-        teacher_phone: null, active: true };
+        teacher_phone: targetRoom.teacher_phone || null, active: true };
       await TB("fy_rooms").upsert([roomRow], { onConflict: "id" });
       delete targetRoom.__new;
       DB.rooms.push(targetRoom);
@@ -4120,6 +4130,39 @@ async function saveMemberEdit(btn, m){
       });
     }
     await TB("fy_members").update(patch).eq("id", m.id);
+    /* 迭代 58：生活老师联系方式改了 → 同步该老师名下所有房间的 teacher_phone 与 fy_staff.phone（工资页优先取 fy_staff） */
+    if(tpChanged){
+      var tpVal = tpNew || null;
+      var tname = String(teacher || "").trim();
+      var roomSet = {};
+      if(targetRoom && targetRoom.id) roomSet[targetRoom.id] = targetRoom;
+      if(!roomMoved){
+        var curRoom = (DB.roomMap && DB.roomMap[oldKey]) || null;
+        if(curRoom) roomSet[curRoom.id] = curRoom;
+      }
+      DB.rooms.forEach(function(r){
+        if(tname && String(r.teacher_name || "").trim() === tname) roomSet[r.id] = r;
+      });
+      for(var rid in roomSet){
+        var rUpd = roomSet[rid];
+        if(rUpd.__new) continue;
+        await TB("fy_rooms").update({ teacher_phone: tpVal }).eq("id", rUpd.id);
+        rUpd.teacher_phone = tpVal;
+      }
+      if(tname){
+        try{
+          var stOld = null;
+          (await sel("fy_staff") || []).forEach(function(x){ if(x && x.id === tname) stOld = x; });
+          var stNow = new Date().toISOString();
+          if(stOld){
+            await TB("fy_staff").update({ phone: tpNew || "", updated_at: stNow, updated_by: "修改名单" }).eq("id", tname);
+          }else{
+            await TB("fy_staff").upsert([{ id: tname, name: tname, role: "teacher", phone: tpNew || "", updated_at: stNow, updated_by: "修改名单" }], { onConflict: "id" });
+          }
+          if(typeof LV !== "undefined"){ LV.staffReady = false; LV.staff = null; }
+        }catch(e){}
+      }
+    }
     if(roomMoved){
       var eff = todayInPeriod();
       var mine = DB.stays.filter(function(s){ return s.member_id === m.id; });
