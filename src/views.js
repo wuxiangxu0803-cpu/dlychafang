@@ -1689,12 +1689,30 @@ async function saveMemberEdit(btn, m){
       if(tname){
         try{
           var stOld = null;
-          (await sel("fy_staff") || []).forEach(function(x){ if(x && x.id === tname) stOld = x; });
+          (await sel("fy_staff") || []).forEach(function(x){
+            if(x && (x.id === tname || String(x.name || "").trim() === tname)) stOld = x;
+          });
           var stNow = new Date().toISOString();
           if(stOld){
-            await TB("fy_staff").update({ phone: tpNew || "", updated_at: stNow, updated_by: "修改名单" }).eq("id", tname);
+            await TB("fy_staff").update({ phone: tpNew || "", updated_at: stNow, updated_by: "修改名单" }).eq("id", stOld.id);
           }else{
             await TB("fy_staff").upsert([{ id: tname, name: tname, role: "teacher", phone: tpNew || "", updated_at: stNow, updated_by: "修改名单" }], { onConflict: "id" });
+          }
+          /* 迭代 62：同步本地 fy_staff 缓存（DB.staff / DB.staffMap），保存后名单立即显示新电话，不用刷新 */
+          if(typeof DB !== "undefined" && DB){
+            DB.staff = DB.staff || []; DB.staffMap = DB.staffMap || {};
+            var stRow = null;
+            for(var si = 0; si < DB.staff.length; si++){
+              var sx = DB.staff[si];
+              if(sx && stOld && sx.id === stOld.id){ stRow = sx; break; }
+            }
+            if(!stRow) for(var sj = 0; sj < DB.staff.length; sj++){
+              var sy = DB.staff[sj];
+              if(sy && String(sy.name || "").trim() === tname){ stRow = sy; break; }
+            }
+            if(stRow){ stRow.phone = tpNew || ""; if(!stRow.name) stRow.name = tname; }
+            else { stRow = { id: (stOld && stOld.id) || tname, name: tname, role: "teacher", phone: tpNew || "" }; DB.staff.push(stRow); }
+            DB.staffMap[tname] = stRow;
           }
           if(typeof LV !== "undefined"){ LV.staffReady = false; LV.staff = null; }
         }catch(e){}

@@ -51,7 +51,8 @@ var RO_BLOCK = {
   "account.manage": 1, "record.clear": 1, "record.edit": 1, "record.del": 1, "record.undo": 1, "check.own": 1, "arrive.manage": 1,
   "leave.clear": 1, "status.manage": 1, "live.manage": 1, "status.clear": 1, "member.edit": 1
 };
-var DB = { rooms: [], members: [], stays: [], transfers: [], checks: 0, ready: false, arrivals: {} };
+/* 迭代 62：staff / staffMap 缓存 fy_staff（生活老师电话的最终兜底，见 tqAttr teacher_phone） */
+var DB = { rooms: [], members: [], stays: [], transfers: [], checks: 0, ready: false, arrivals: {}, staff: [], staffMap: {} };
 
 /* ---------- 小工具 ---------- */
 function $(id){ return document.getElementById(id); }
@@ -937,6 +938,9 @@ async function loadData(){
   var mems = await sel("fy_members", "period_id", PERIOD.id);
   var stays = await sel("fy_stays", "period_id", PERIOD.id);
   var trans = await sel("fy_transfers", "period_id", PERIOD.id);
+  /* 迭代 62：fy_staff 是全局老师档案（无 period_id），纯走读老师没有房间行时靠它兜底生活老师联系方式 */
+  var staff = [];
+  try{ staff = (await sel("fy_staff")) || []; }catch(e){ staff = []; }
   mems = mems.filter(function(m){ return !m.deleted; });
   trans = (trans || []).filter(function(t){ return !t.deleted; });
   rooms = (rooms || []).map(function(r){
@@ -965,6 +969,9 @@ async function loadData(){
   DB.members = mems;
   DB.stays = stays;
   DB.transfers = trans;
+  DB.staff = staff;
+  DB.staffMap = {};
+  staff.forEach(function(s){ if(s && String(s.name || "").trim()) DB.staffMap[String(s.name).trim()] = s; });
   DB.ready = true;
   return DB;
 }
@@ -1050,14 +1057,24 @@ function tqAttr(m, key){
   if(key === "teacher_phone"){
     /* 迭代 53：按 (楼阁, 房号) 取这间房的生活老师电话；同房号不同楼阁不会串号 */
     var r = roomByKey(roomKeyOf(m));
-    if(r && r.teacher_phone) return r.teacher_phone;
-    /* 迭代 59：不住宿（走读）孩子没有房间行，按生活老师姓名兜底取该老师名下任一房间的电话 */
+    if(r && String(r.teacher_phone || "").trim()) return String(r.teacher_phone).trim();
     var tn = String(m.teacher_name || "").trim();
-    if(tn && typeof DB !== "undefined" && DB && DB.rooms){
-      for(var i = 0; i < DB.rooms.length; i++){
-        var x = DB.rooms[i];
-        if(x && String(x.teacher_name || "").trim() === tn && x.teacher_phone) return x.teacher_phone;
+    if(tn && typeof DB !== "undefined" && DB){
+      /* 迭代 59：不住宿（走读）孩子没有房间行，按生活老师姓名兜底取该老师名下任一房间的电话 */
+      if(DB.rooms){
+        for(var i = 0; i < DB.rooms.length; i++){
+          var x = DB.rooms[i];
+          if(x && String(x.teacher_name || "").trim() === tn && String(x.teacher_phone || "").trim()) return String(x.teacher_phone).trim();
+        }
       }
+      /* 迭代 62：纯走读老师（崔智博 / 兰雨河 / 郝小婷）名下一个房间都没有 → 再兜底 fy_staff.phone（老师档案，工资/请假模块同一份） */
+      var st = DB.staffMap && DB.staffMap[tn];
+      if(!st && DB.staff){
+        for(var j = 0; j < DB.staff.length; j++){
+          if(DB.staff[j] && String(DB.staff[j].name || "").trim() === tn){ st = DB.staff[j]; break; }
+        }
+      }
+      if(st && String(st.phone || "").trim()) return String(st.phone).trim();
     }
     return r ? (r.teacher_phone || "") : "";
   }
