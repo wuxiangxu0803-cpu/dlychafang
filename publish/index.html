@@ -838,7 +838,14 @@ tr.grp:hover td{background:#F1F5FD}
 }
 
 /* ---------- 迭代 56：营员名单全字段宽表 + 修改弹窗 ---------- */
-.memwrap{max-width:100%}
+.memwrap{max-width:100%;max-height:calc(100vh - 250px);min-height:240px;overflow:auto;scrollbar-color:#B9C2D0 #EEF1F6}
+.memwrap::-webkit-scrollbar{width:12px;height:12px}
+.memwrap::-webkit-scrollbar-track{background:#EEF1F6}
+.memwrap::-webkit-scrollbar-thumb{background:#B9C2D0;border-radius:6px;border:2px solid #EEF1F6}
+.memwrap::-webkit-scrollbar-thumb:hover{background:#98A4B6}
+.memwrap::-webkit-scrollbar-corner{background:#EEF1F6}
+.memtb th.memop,.memtb td.memop{position:sticky;right:0;background:#fff;z-index:1;box-shadow:-2px 0 0 var(--line2)}
+.memtb th.memop{background:#FAFBFD;z-index:2}
 .memtb th.memnm,.memtb td.memnm{position:sticky;left:0;background:#fff;z-index:1;box-shadow:2px 0 0 var(--line2)}
 .memtb th.memnm{background:#FAFBFD;z-index:2}
 .memtb td.wrap{white-space:normal;min-width:160px;max-width:280px;line-height:1.5}
@@ -3881,14 +3888,16 @@ function viewMembers(){
     for(var i = 0; i < words.length; i++) if(h.indexOf(words[i]) < 0) return false;
     return true;
   });
-  var html = '<div class="hd"><div><h2>营员名单</h2><p>共 ' + DB.members.length + " 人 · 显示上传的全部信息（" + cols.length + " 项，表格可左右滑动）" +
-    (canEdit ? " · 点行尾「修改」可改信息" : "") + "</p></div></div>" +
+  var html = '<div class="hd"><div><h2>营员名单</h2><p>共 ' + DB.members.length + " 人 · 显示上传的全部信息（" + cols.length + " 项）" +
+    (canEdit ? " · 最右侧固定显示「修改」" : "") + "</p></div></div>" +
     '<div class="bar" style="margin:0 0 12px"><input id="memQ" placeholder="搜姓名 / 房号 / 队长 / 编号 / 电话 / 备注…" value="' + esc(memQuery) +
     '" style="height:38px;padding:0 12px;border:1px solid var(--line);border-radius:10px;width:320px;max-width:100%"></div>' +
+    '<p class="hint" style="margin:0 0 8px">表格在框内上下滚动；按住底部横向滚动条左右拖动（或 Shift + 鼠标滚轮）可看全部字段' +
+    (canEdit ? '，最右侧「修改」按钮固定显示' : "；修改名单信息需要「修改营员名单」权限，找管理员在「账号与权限」里勾选") + "</p>" +
     '<div class="tblwrap memwrap"><table class="memtb"><thead><tr>' +
     cols.map(function(c){
       return '<th' + (c.sticky ? ' class="memnm"' : "") + '>' + esc(c.label) + "</th>";
-    }).join("") + (canEdit ? "<th>操作</th>" : "") + "</tr></thead><tbody>" +
+    }).join("") + (canEdit ? '<th class="memop">操作</th>' : "") + "</tr></thead><tbody>" +
     (list.length ? list.map(function(m){
       return "<tr>" + cols.map(function(c){
         var v = memColVal(m, c.k);
@@ -3897,7 +3906,7 @@ function viewMembers(){
         if(MEM_LONG_KEYS[c.k] && String(v).length > 12) cls.push("wrap");
         return "<td" + (cls.length ? ' class="' + cls.join(" ") + '"' : "") + ">" + esc(v) + "</td>";
       }).join("") +
-        (canEdit ? '<td><button type="button" class="lk" data-memedit="' + esc(m.id) + '">修改</button></td>' : "") + "</tr>";
+        (canEdit ? '<td class="memop"><button type="button" class="lk" data-memedit="' + esc(m.id) + '">修改</button></td>' : "") + "</tr>";
     }).join("") : '<tr><td colspan="' + (cols.length + (canEdit ? 1 : 0)) + '" style="text-align:center;color:var(--faint)">没有匹配的人</td></tr>') +
     "</tbody></table></div>" +
     (list.length ? '<p class="hint">显示 ' + list.length + " 人" +

@@ -830,7 +830,14 @@ tr.grp:hover td{background:#F1F5FD}
 }
 
 /* ---------- 迭代 56：营员名单全字段宽表 + 修改弹窗 ---------- */
-.memwrap{max-width:100%}
+.memwrap{max-width:100%;max-height:calc(100vh - 250px);min-height:240px;overflow:auto;scrollbar-color:#B9C2D0 #EEF1F6}
+.memwrap::-webkit-scrollbar{width:12px;height:12px}
+.memwrap::-webkit-scrollbar-track{background:#EEF1F6}
+.memwrap::-webkit-scrollbar-thumb{background:#B9C2D0;border-radius:6px;border:2px solid #EEF1F6}
+.memwrap::-webkit-scrollbar-thumb:hover{background:#98A4B6}
+.memwrap::-webkit-scrollbar-corner{background:#EEF1F6}
+.memtb th.memop,.memtb td.memop{position:sticky;right:0;background:#fff;z-index:1;box-shadow:-2px 0 0 var(--line2)}
+.memtb th.memop{background:#FAFBFD;z-index:2}
 .memtb th.memnm,.memtb td.memnm{position:sticky;left:0;background:#fff;z-index:1;box-shadow:2px 0 0 var(--line2)}
 .memtb th.memnm{background:#FAFBFD;z-index:2}
 .memtb td.wrap{white-space:normal;min-width:160px;max-width:280px;line-height:1.5}
