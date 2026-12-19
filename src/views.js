@@ -551,7 +551,8 @@ function handleFile(f){
     try{
       var wb = XLSX.read(new Uint8Array(fr.result), { type: "array" });
       var ws = wb.Sheets[wb.SheetNames[0]];
-      var arr = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false, blankrows: false });
+      /* 迭代 60：blankrows:true 让空行也占位，arr 下标与 sheet 行号一一对应（合并单元格按 !ref 起始行对齐才准） */
+      var arr = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false, blankrows: true });
       parseSheet(arr, ws);
     }catch(e){
       $("impBody").innerHTML = '<div class="note bad">这个文件读不了：' + esc(e.message || "格式不支持") +
@@ -609,7 +610,7 @@ function richHeadKey(v){
   return null;
 }
 function richHeadRow(arr){
-  for(var i = 0; i < Math.min(arr.length, 12); i++){
+  for(var i = 0; i < Math.min(arr.length, 20); i++){
     var row = arr[i] || [], map = {};
     row.forEach(function(h, idx){
       var v = normHead(h);
@@ -658,19 +659,53 @@ function normBirth(v){
   if(!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y.length === 4)) return t;
   return y + "-" + (mo < 10 ? "0" : "") + mo + "-" + (d < 10 ? "0" : "") + d;
 }
+/* 迭代 60：合并单元格自动补齐 —— 表里出现纵向合并（几个孩子同一间房 / 同一个生活老师 / 同一个生活老师联系方式 /
+   同一个楼阁 / 同一个队长 / 同一个教练 / 同一个营种 …），说明这几个孩子是共同的信息；把合并区左上角的值补到
+   该合并区的每一行（只补空格、不覆盖已有值），返回新数组不改原 arr。
+   · 只处理同列纵向合并（跨列合并一般是表头）；表头区（<= headIdx）的合并跳过
+   · ws 行号与 arr 下标按 !ref 起始行对齐（handleFile 用 blankrows:true 读表，空行也占位）
+   · 返回 { arr, count, cols }：count = 补了多少格，cols = 涉及哪些字段（预览里提示用户） */
+function fillMergedCells(arr, ws, headIdx, map){
+  var out = { arr: arr, count: 0, cols: [] };
+  if(!ws || !ws["!merges"] || !ws["!merges"].length) return out;
+  var base = 0;
+  try{ base = XLSX.utils.decode_range(String(ws["!ref"] || "A1")).s.r || 0; }catch(e){ base = 0; }
+  var merges = [];
+  ws["!merges"].forEach(function(mg){
+    if(!mg || !mg.s || !mg.e) return;
+    if(mg.s.c !== mg.e.c) return;
+    if(mg.e.r - base <= headIdx) return;
+    merges.push({ c: mg.s.c, r0: Math.max(mg.s.r - base, headIdx + 1), r1: Math.min(mg.e.r - base, arr.length - 1) });
+  });
+  if(!merges.length) return out;
+  var copy = null;
+  merges.forEach(function(mg){
+    if(mg.r0 > mg.r1) return;
+    var v = "";
+    for(var k = mg.r0; k <= mg.r1 && !v; k++) v = cleanCell((arr[k] || [])[mg.c]);
+    if(!v) return;
+    for(var rr = mg.r0; rr <= mg.r1; rr++){
+      var rw = arr[rr] || [];
+      if(cleanCell(rw[mg.c])) continue;
+      if(!copy) copy = arr.map(function(x){ return x ? x.slice() : []; });
+      var rw2 = copy[rr] || (copy[rr] = []);
+      rw2[mg.c] = v;
+      out.count++;
+      var ck = null;
+      if(map) Object.keys(map).forEach(function(kk){ if(map[kk] === mg.c) ck = kk; });
+      var label = ck ? (RICH_LABEL[ck] || (typeof tqFieldDef === "function" && (tqFieldDef(ck) || {}).label) || ck) : ("第 " + (mg.c + 1) + " 列");
+      if(out.cols.indexOf(label) < 0) out.cols.push(label);
+    }
+  });
+  if(copy) out.arr = copy;
+  return out;
+}
 function parseRichSheet(arr, heads, ws){
   var map = heads.map, rows = [], dups = [], seen = {}, skipped = 0, stayNote = [];
-  /* 迭代 50：队长列常用合并单元格（一位队长带多行），sheet_to_json 只在合并区第一行留值。
-     这里按合并范围把队长名补到同一合并区的每一行；只对「队长」列生效，别的列不动。 */
-  var leadFill = {};
-  if(ws && ws["!merges"] && map.leader != null && /^A1(:|$)/.test(String(ws["!ref"] || "A1"))){
-    ws["!merges"].forEach(function(mg){
-      if(!mg || !mg.s || !mg.e || mg.s.c !== map.leader || mg.e.c !== map.leader) return;
-      var lv = cleanCell(((arr[mg.s.r] || []))[map.leader]);
-      if(!lv) return;
-      for(var rr = mg.s.r; rr <= mg.e.r; rr++) leadFill[rr] = lv;
-    });
-  }
+  /* 迭代 60：数据区任意列的合并单元格 = 这几个孩子共同的信息（房间 / 楼阁 / 生活老师 / 生活老师联系方式 / 队长 / 教练 / 营种 …），
+     统一按合并区补到每一行（替代迭代 50 只给队长列做的 leadFill） */
+  var mf = fillMergedCells(arr, ws, heads.headIdx, map);
+  if(mf.arr !== arr) arr = mf.arr;
   for(var r = heads.headIdx + 1; r < arr.length; r++){
     var row = arr[r] || [];
     var name = cleanCell(map.name != null ? row[map.name] : "").replace(/[\s\u3000]/g, "");
@@ -701,7 +736,6 @@ function parseRichSheet(arr, heads, ws){
       stayNote.push(name + "（第 " + (r + 1) + " 行：是否住宿写「不住宿」，但房号填了 " + roomNo + "，按房号优先算「住宿」）");
     }
     var leadRaw = cleanCell(map.leader != null ? row[map.leader] : "");
-    if(!leadRaw && leadFill[r]) leadRaw = leadFill[r];
     var rec = {
       row: r + 1, name: name,
       gender: g === "男" || g === "女" ? g : "",
@@ -760,7 +794,8 @@ function parseRichSheet(arr, heads, ws){
   IMPORT.rich = {
     fileName: IMPORT.fileName, headIdx: heads.headIdx, map: map, rows: rows, dups: dups,
     skipped: skipped, stayNote: stayNote, matched: matched, added: added, changed: changed,
-    extraChanged: extraChangedCnt, extraKeys: extraKeys, missing: missing
+    extraChanged: extraChangedCnt, extraKeys: extraKeys, missing: missing,
+    mergeFilled: mf.count, mergeCols: mf.cols
   };
   renderRichPreview();
 }
@@ -800,6 +835,10 @@ function renderRichPreview(){
       ? '<div class="note ok" style="margin-top:10px"><b>队长列：</b>表里 ' + leadN + " / " + R.rows.length + " 人有队长，共 " + leadVals.length +
         " 位：" + esc(leadVals.slice(0, 12).join("、")) + (leadVals.length > 12 ? " 等" : "") + "</div>"
       : '<div class="note bad" style="margin-top:10px"><b>识别到「队长」列，但这一列整列都是空的</b>，导入后孩子会没有队长；请检查表格最后一列是否填了名字。</div>';
+  }
+  if(R.mergeFilled){
+    html += '<div class="note ok" style="margin-top:10px"><b>合并单元格已自动补齐：</b>表里 ' +
+      esc((R.mergeCols || []).join(" / ")) + ' 等列有合并单元格，已把合并区的共同信息补到同一合并区的每个孩子（共补 ' + R.mergeFilled + ' 格，只补空格不覆盖已有值）</div>';
   }
   if(R.dups.length){
     html += '<div class="note" style="margin-top:10px"><b>重复行已按一人处理（' + R.dups.length + " 处）：</b><br>" +
@@ -986,7 +1025,7 @@ function parseSheet(arr, ws){
   var rh = richHeadRow(arr);
   if(rh){ parseRichSheet(arr, rh, ws); return; }
   var headIdx = -1, map = null;
-  for(var i = 0; i < Math.min(arr.length, 12); i++){
+  for(var i = 0; i < Math.min(arr.length, 20); i++){
     var m = mapHeads(arr[i] || []);
     if(m.name != null && (m.room != null || m.house != null)){ headIdx = i; map = m; break; }
   }
@@ -995,6 +1034,9 @@ function parseSheet(arr, ws){
       "现在的第一行是：" + esc(((arr[0] || []).slice(0, 8).join(" | ")) || "（空）") + "</div>";
     return;
   }
+  /* 迭代 60：旧表同样按合并单元格补齐共同信息 */
+  var mfOld = fillMergedCells(arr, ws, headIdx, map);
+  if(mfOld.arr !== arr) arr = mfOld.arr;
   var rooms = {}, members = [], warns = [], errs = [], nameSeen = {};
   var seq = 0, noStayCnt = 0;
   for(var r = headIdx + 1; r < arr.length; r++){
