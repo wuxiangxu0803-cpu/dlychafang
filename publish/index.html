@@ -2051,6 +2051,15 @@ function tqAttr(m, key){
   if(key === "teacher_phone"){
     /* 迭代 53：按 (楼阁, 房号) 取这间房的生活老师电话；同房号不同楼阁不会串号 */
     var r = roomByKey(roomKeyOf(m));
+    if(r && r.teacher_phone) return r.teacher_phone;
+    /* 迭代 59：不住宿（走读）孩子没有房间行，按生活老师姓名兜底取该老师名下任一房间的电话 */
+    var tn = String(m.teacher_name || "").trim();
+    if(tn && typeof DB !== "undefined" && DB && DB.rooms){
+      for(var i = 0; i < DB.rooms.length; i++){
+        var x = DB.rooms[i];
+        if(x && String(x.teacher_name || "").trim() === tn && x.teacher_phone) return x.teacher_phone;
+      }
+    }
     return r ? (r.teacher_phone || "") : "";
   }
   if(key === "stay_flag") return isNoStay(m) ? "不住宿" : "住宿";
