@@ -1087,7 +1087,8 @@ var PERMS = [
   ["arrive.manage",  "登记报到",   "后台代生活老师登记到达"],
   ["leave.clear",    "清空离营",   "队长可把本队已离营的孩子清空回未离营"],
   ["status.clear",   "清除登记状态", "后台可清除来程 / 报到 / 返程 / 离营已填状态，让生活老师重填（需单独配给账号）"],
-  ["member.edit",    "修改营员名单", "可修改营员名单里的信息（姓名 / 性别 / 年龄 / 楼阁 / 房号 / 生活老师 / 队长 / 全部上传档案），需单独配给账号"]
+  ["member.edit",    "修改营员名单", "可修改营员名单里的信息（姓名 / 性别 / 年龄 / 楼阁 / 房号 / 生活老师 / 队长 / 全部上传档案），需单独配给账号"],
+  ["mentor.lookup",  "报到处导师查询", "输入孩子姓名查生活老师是谁、电话是多少（只读查询，不改数据）"]
 ];
 var PLABEL = {};
 PERMS.forEach(function(p){ PLABEL[p[0]] = p[1]; });
@@ -2718,7 +2719,7 @@ var NAV = [
   { g: "room", t: "房间类", items: [
     { k: "rooms",    t: "房间与分房", perm: "room.assign" },
     { k: "members",  t: "营员名单",   perm: null },
-    { k: "mentor_lookup", t: "报到处导师查询", perm: null },
+    { k: "mentor_lookup", t: "报到处导师查询", perm: "mentor.lookup" },
     { k: "progress", t: "查房进度",   perm: "board.view" },
     { k: "transfer", t: "换房",       perm: "transfer.manage" }
   ] },
@@ -4477,6 +4478,7 @@ function mlCopy(txt){
   fallback();
 }
 function viewMentorLookup(){
+  if(!can("mentor.lookup")) return '<div class="empty"><b>没有「报到处导师查询」权限</b>需要超级管理员在「账号与权限」里给你勾上「报到处导师查询」</div>';
   if(!DB.ready) return '<div class="empty"><b>正在读取名单</b>稍等一下</div>';
   var q = ML.q || "";
   return '<div class="hd"><div><h2>报到处导师查询</h2><p>输入孩子姓名，查他的生活老师是谁、电话是多少 · 本期共 ' + DB.members.length + ' 人</p></div></div>' +

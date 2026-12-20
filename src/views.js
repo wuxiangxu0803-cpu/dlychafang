@@ -98,7 +98,7 @@ var NAV = [
   { g: "room", t: "房间类", items: [
     { k: "rooms",    t: "房间与分房", perm: "room.assign" },
     { k: "members",  t: "营员名单",   perm: null },
-    { k: "mentor_lookup", t: "报到处导师查询", perm: null },
+    { k: "mentor_lookup", t: "报到处导师查询", perm: "mentor.lookup" },
     { k: "progress", t: "查房进度",   perm: "board.view" },
     { k: "transfer", t: "换房",       perm: "transfer.manage" }
   ] },
@@ -1857,6 +1857,7 @@ function mlCopy(txt){
   fallback();
 }
 function viewMentorLookup(){
+  if(!can("mentor.lookup")) return '<div class="empty"><b>没有「报到处导师查询」权限</b>需要超级管理员在「账号与权限」里给你勾上「报到处导师查询」</div>';
   if(!DB.ready) return '<div class="empty"><b>正在读取名单</b>稍等一下</div>';
   var q = ML.q || "";
   return '<div class="hd"><div><h2>报到处导师查询</h2><p>输入孩子姓名，查他的生活老师是谁、电话是多少 · 本期共 ' + DB.members.length + ' 人</p></div></div>' +
