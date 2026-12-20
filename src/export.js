@@ -427,3 +427,39 @@ function expCount(){
   if(m) m.textContent = n > 1 ? "合并导出（一个文件 " + n + " 张表）" : "合并导出（一个文件）";
   if(s) s.textContent = n > 1 ? "单独导出（" + n + " 个文件）" : "单独导出（一个文件）";
 }
+
+/* ============================================================
+   单表快捷导出（迭代 71）：来程 / 报到 / 返程 / 离营四个后台页右上角「导出 Excel」
+   只导出当前这一页的全量名单（和页面表格同一口径、同一排序），不走「导出表格」页的勾选流程。
+   rows：二维数组（第一行是表头）；widths：列宽；sheet / part：工作表名与文件名片段
+   ============================================================ */
+function expDT(iso){
+  if(!iso) return "";
+  var d = new Date(iso);
+  if(isNaN(d.getTime())) return String(iso).replace("T", " ").slice(0, 16);
+  return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2) +
+    " " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+}
+function expSafeSheet(s){
+  return String(s || "导出").replace(/[\\\/\?\*\[\]:]/g, "").slice(0, 31) || "导出";
+}
+function expQuickXlsx(sheet, part, rows, widths){
+  if(typeof XLSX === "undefined" || !XLSX.utils){
+    toast("导出组件没加载出来，刷新页面再试", "bad");
+    return false;
+  }
+  try{
+    var wb = XLSX.utils.book_new();
+    var ws = XLSX.utils.aoa_to_sheet(rows);
+    if(widths && widths.length) ws["!cols"] = widths.map(function(w){ return { wch: w }; });
+    XLSX.utils.book_append_sheet(wb, ws, expSafeSheet(sheet));
+    var buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+    var name = expFileName(part || sheet || "导出");
+    expDownload(buf, name);
+    toast("已导出 " + Math.max(0, rows.length - 1) + " 行：" + name, "ok");
+    return true;
+  }catch(e){
+    toast("导出失败：" + (e && e.message ? e.message : "浏览器不支持"), "bad");
+    return false;
+  }
+}

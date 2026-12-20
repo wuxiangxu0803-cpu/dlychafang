@@ -7896,10 +7896,11 @@ function viewArrivals(){
       '<button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'import\')">去导入名单</button></div>';
   }
 
-  var html = '<div class="hd"><div><h2>报到登记</h2><p id="arSub">' + esc(PERIOD.label) + " · 报到日 " +
+  var html = '<div class="hd"><div style="flex:1 1 300px;min-width:0"><h2>报到登记</h2><p id="arSub">' + esc(PERIOD.label) + " · 报到日 " +
       esc(dmd(arriveDay())) + " · " + DB.members.length + " 人 / " + roomCount() + " 间房" + nsSummary() + "</p></div>" +
     '<div class="bar"><span class="hint" id="arNote" style="margin:0"></span>' +
-      '<button class="btn sm" id="arReload">刷新</button></div></div>' +
+      '<button class="btn sm" id="arReload">刷新</button>' +
+      '<button class="btn primary lvbtn" id="arExport">导出 Excel</button></div></div>' +
     kqBar("admin");
 
   /* 迭代 48：上方统计只分三类 —— 已到达并录公安网 / 已到达未录公安网 / 未到（未到 = 未到达 + 还没登记） */
@@ -7943,6 +7944,26 @@ function viewArrivals(){
 
   html += '<div id="adetail" class="hidden"></div>';
   return html;
+}
+
+/* 迭代 71：报到登记导出 Excel（全量营员，和页面同排序：生活老师 → 楼阁房号 → 序号） */
+function expArrivals(){
+  var kids = (typeof lvSortedKids === "function") ? lvSortedKids() : DB.members.slice();
+  var head = ["队长", "生活老师", "营员姓名", "房号", "报到状态", "预计到达日期", "预计到达时间", "备注", "登记人", "登记时间"];
+  var rows = kids.map(function(m){
+    var a = DB.arrivals[m.id] || null;
+    var pending = !!(a && a.status === "pending");
+    return [
+      m.leader_name || "", m.teacher_name || "", m.name, roomDisplay(m.room_no, m.house),
+      arrStateName(a),
+      pending && a.etaDate ? a.etaDate : "",
+      pending && a.etaTime ? a.etaTime : "",
+      a && a.note ? a.note : "",
+      a && a.byName ? a.byName : "",
+      a ? expDT(a.atTime || a.firstAt) : ""
+    ];
+  });
+  return expQuickXlsx("报到登记", "报到登记", [head].concat(rows), [10, 10, 10, 12, 16, 13, 13, 24, 10, 17]);
 }
 
 function roomCount(){
@@ -8511,6 +8532,9 @@ function wireArrivals(){
       catch(e){ toast("刷新失败：" + (e.message || "网络异常"), "bad"); }
       paintArrivals();
     };
+  }
+  if($("arExport")){
+    $("arExport").onclick = function(){ expArrivals(); };
   }
   if($("aQ")){
     $("aQ").oninput = function(){ A.q = $("aQ").value; paintMissing(); };
@@ -10602,6 +10626,42 @@ function expCount(){
   if(s) s.textContent = n > 1 ? "单独导出（" + n + " 个文件）" : "单独导出（一个文件）";
 }
 
+/* ============================================================
+   单表快捷导出（迭代 71）：来程 / 报到 / 返程 / 离营四个后台页右上角「导出 Excel」
+   只导出当前这一页的全量名单（和页面表格同一口径、同一排序），不走「导出表格」页的勾选流程。
+   rows：二维数组（第一行是表头）；widths：列宽；sheet / part：工作表名与文件名片段
+   ============================================================ */
+function expDT(iso){
+  if(!iso) return "";
+  var d = new Date(iso);
+  if(isNaN(d.getTime())) return String(iso).replace("T", " ").slice(0, 16);
+  return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2) +
+    " " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+}
+function expSafeSheet(s){
+  return String(s || "导出").replace(/[\\\/\?\*\[\]:]/g, "").slice(0, 31) || "导出";
+}
+function expQuickXlsx(sheet, part, rows, widths){
+  if(typeof XLSX === "undefined" || !XLSX.utils){
+    toast("导出组件没加载出来，刷新页面再试", "bad");
+    return false;
+  }
+  try{
+    var wb = XLSX.utils.book_new();
+    var ws = XLSX.utils.aoa_to_sheet(rows);
+    if(widths && widths.length) ws["!cols"] = widths.map(function(w){ return { wch: w }; });
+    XLSX.utils.book_append_sheet(wb, ws, expSafeSheet(sheet));
+    var buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+    var name = expFileName(part || sheet || "导出");
+    expDownload(buf, name);
+    toast("已导出 " + Math.max(0, rows.length - 1) + " 行：" + name, "ok");
+    return true;
+  }catch(e){
+    toast("导出失败：" + (e && e.message ? e.message : "浏览器不支持"), "bad");
+    return false;
+  }
+}
+
 </script>
 <script>
 /* ============================================================
@@ -11771,6 +11831,44 @@ function viewLeaveAdmin(){
   renderLeaveAdmin();
   return '<div class="empty"><b>正在读取离营情况</b>稍等一下</div>';
 }
+/* 迭代 71：来程 / 返程 / 离营三个后台页右上角「导出 Excel」
+   导出全量营员（和页面表格同一口径、同一排序），不按统计卡筛选。 */
+function lvExpHd(id){
+  return '<div class="bar" style="margin:0"><button class="btn primary lvbtn" id="' + id + '">导出 Excel</button></div>';
+}
+function lvExpPack(kind){
+  var kids = lvSortedKids();
+  if(kind === "pickup"){
+    var h1 = ["队长", "生活老师", "营员姓名", "房号", "来程方式", "来程时间", "其它内容", "状态"];
+    var r1 = kids.map(function(m){
+      var d = lvPick(m.id) || {}, f = lvPickFilled(d);
+      return [m.leader_name || "", m.teacher_name || "", m.name, roomDisplay(m.room_no, m.house),
+        d.plan_mode ? lvPickModeName(d.plan_mode) : "", d.plan_time || "", d.plan_other || "", f ? "已填" : "未填"];
+    });
+    return { sheet: "来程登记", part: "来程登记", rows: [h1].concat(r1), widths: [10, 10, 10, 12, 20, 12, 24, 8] };
+  }
+  if(kind === "return"){
+    var h2 = ["队长", "生活老师", "营员姓名", "房号", "离开方式", "离开时间", "其它说明", "状态"];
+    var r2 = kids.map(function(m){
+      var d = lvDep(m.id) || {}, f = lvPlanFilled(d);
+      var when = d.plan_time ? (d.plan_date || PERIOD.end) + " " + d.plan_time : "";
+      return [m.leader_name || "", m.teacher_name || "", m.name, roomDisplay(m.room_no, m.house),
+        d.plan_mode ? lvModeName(d.plan_mode) : "", when, d.plan_other || "", f ? "已填" : "未填"];
+    });
+    return { sheet: "返程方式", part: "返程方式", rows: [h2].concat(r2), widths: [10, 10, 10, 12, 24, 17, 24, 8] };
+  }
+  var h3 = ["生活老师", "营员姓名", "房号", "状态", "离营时间", "登记人"];
+  var r3 = kids.map(function(m){
+    var d = lvDep(m.id) || {}, left = !!d.left_at;
+    return [m.teacher_name || "", m.name, roomDisplay(m.room_no, m.house), left ? "已离营" : "未离营",
+      left ? expDT(d.left_at) : "", left ? (d.left_by || "") : ""];
+  });
+  return { sheet: "离营登记", part: "离营登记", rows: [h3].concat(r3), widths: [10, 10, 12, 9, 17, 10] };
+}
+function lvExpRun(kind){
+  var p = lvExpPack(kind);
+  return expQuickXlsx(p.sheet, p.part, p.rows, p.widths);
+}
 async function renderLeaveAdmin(){
   if(!can("mentor.leave")) return;
   try{
@@ -11780,9 +11878,9 @@ async function renderLeaveAdmin(){
     var kids = lvSortedKids(), leftN = 0;
     var canClr = lvCanClearStatus();
     kids.forEach(function(m){ if(lvDep(m.id) && lvDep(m.id).left_at) leftN++; });
-    var html = '<div class="hd"><div><h2>离营登记</h2><p>生活老师在手机上点「已离营」后这里实时显示。' +
+    var html = '<div class="hd"><div style="flex:1 1 300px;min-width:0"><h2>离营登记</h2><p>生活老师在手机上点「已离营」后这里实时显示。' +
       (canClr ? "点错了可以点右边的「清除」回到未离营，生活老师可重新登记；" : "（清除已填状态需要「清除登记状态」权限，当前账号未开通；）") +
-      "队长端有「清空离营」权限的也可清空本队。</p></div></div>" +
+      "队长端有「清空离营」权限的也可清空本队。</p></div>" + lvExpHd("lvExpLeave") + "</div>" +
       kqBar("admin") +
       lvStatHtml([
         { label: "营员总数", value: kids.length, attr: 'data-lvsk="all"' },
@@ -11805,6 +11903,7 @@ async function renderLeaveAdmin(){
     box.innerHTML = html;
     lvBindAdminClear(box);
     lvBindAdminStats(box, "leave", kids);
+    if($("lvExpLeave")) $("lvExpLeave").onclick = function(){ lvExpRun("leave"); };
   }catch(e){
     if(curTab === "mentor_leave"){
       var b = $("aMain");
@@ -11833,8 +11932,9 @@ async function renderReturnAdmin(){
       var d = lvDep(m.id) || {};
       if(lvPlanFilled(d)){ done++; cnt[d.plan_mode] = (cnt[d.plan_mode] || 0) + 1; }
     });
-    var html = '<div class="hd"><div><h2>返程方式</h2><p>生活老师在手机上填写的孩子返程信息汇总；离开日期统一为每期最后一天 ' + esc(lvDate(PERIOD.end)) + "。" +
-      (canClr ? "填错了可以点「清除」只清返程方式，离营状态不受影响。" : "清除已填状态需要「清除登记状态」权限。") + "</p></div></div>" +
+    var html = '<div class="hd"><div style="flex:1 1 300px;min-width:0"><h2>返程方式</h2><p>生活老师在手机上填写的孩子返程信息汇总；离开日期统一为每期最后一天 ' + esc(lvDate(PERIOD.end)) + "。" +
+      (canClr ? "填错了可以点「清除」只清返程方式，离营状态不受影响。" : "清除已填状态需要「清除登记状态」权限。") + "</p></div>" +
+      lvExpHd("lvExpReturn") + "</div>" +
       kqBar("admin") +
       lvStatHtml([
         { label: "营员总数", value: kids.length, attr: 'data-lvsk="all"' },
@@ -11860,6 +11960,7 @@ async function renderReturnAdmin(){
     box.innerHTML = html;
     lvBindAdminClear(box);
     lvBindAdminStats(box, "return", kids);
+    if($("lvExpReturn")) $("lvExpReturn").onclick = function(){ lvExpRun("return"); };
   }catch(e){
     if(curTab === "mentor_return"){
       var b = $("aMain");
@@ -11888,8 +11989,9 @@ async function renderPickupAdmin(){
       var d = lvPick(m.id) || {};
       if(lvPickFilled(d)){ done++; cnt[d.plan_mode] = (cnt[d.plan_mode] || 0) + 1; }
     });
-    var html = '<div class="hd"><div><h2>来程登记</h2><p>生活老师在手机上填写的孩子来程信息汇总；「家长自行送」「高铁太子城接驳车」带具体时间，「其它」必须填具体内容。' +
-      (canClr ? "填错了可以点「清除」删掉这条已填状态，让生活老师重填。" : "清除已填状态需要「清除登记状态」权限。") + "</p></div></div>" +
+    var html = '<div class="hd"><div style="flex:1 1 300px;min-width:0"><h2>来程登记</h2><p>生活老师在手机上填写的孩子来程信息汇总；「家长自行送」「高铁太子城接驳车」带具体时间，「其它」必须填具体内容。' +
+      (canClr ? "填错了可以点「清除」删掉这条已填状态，让生活老师重填。" : "清除已填状态需要「清除登记状态」权限。") + "</p></div>" +
+      lvExpHd("lvExpPickup") + "</div>" +
       kqBar("admin") +
       lvStatHtml([
         { label: "营员总数", value: kids.length, attr: 'data-lvsk="all"' },
@@ -11915,6 +12017,7 @@ async function renderPickupAdmin(){
     box.innerHTML = html;
     lvBindAdminClear(box);
     lvBindAdminStats(box, "pickup", kids);
+    if($("lvExpPickup")) $("lvExpPickup").onclick = function(){ lvExpRun("pickup"); };
   }catch(e){
     if(curTab === "mentor_pickup"){
       var b = $("aMain");

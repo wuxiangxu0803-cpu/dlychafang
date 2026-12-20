@@ -607,10 +607,11 @@ function viewArrivals(){
       '<button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'import\')">去导入名单</button></div>';
   }
 
-  var html = '<div class="hd"><div><h2>报到登记</h2><p id="arSub">' + esc(PERIOD.label) + " · 报到日 " +
+  var html = '<div class="hd"><div style="flex:1 1 300px;min-width:0"><h2>报到登记</h2><p id="arSub">' + esc(PERIOD.label) + " · 报到日 " +
       esc(dmd(arriveDay())) + " · " + DB.members.length + " 人 / " + roomCount() + " 间房" + nsSummary() + "</p></div>" +
     '<div class="bar"><span class="hint" id="arNote" style="margin:0"></span>' +
-      '<button class="btn sm" id="arReload">刷新</button></div></div>' +
+      '<button class="btn sm" id="arReload">刷新</button>' +
+      '<button class="btn primary lvbtn" id="arExport">导出 Excel</button></div></div>' +
     kqBar("admin");
 
   /* 迭代 48：上方统计只分三类 —— 已到达并录公安网 / 已到达未录公安网 / 未到（未到 = 未到达 + 还没登记） */
@@ -654,6 +655,26 @@ function viewArrivals(){
 
   html += '<div id="adetail" class="hidden"></div>';
   return html;
+}
+
+/* 迭代 71：报到登记导出 Excel（全量营员，和页面同排序：生活老师 → 楼阁房号 → 序号） */
+function expArrivals(){
+  var kids = (typeof lvSortedKids === "function") ? lvSortedKids() : DB.members.slice();
+  var head = ["队长", "生活老师", "营员姓名", "房号", "报到状态", "预计到达日期", "预计到达时间", "备注", "登记人", "登记时间"];
+  var rows = kids.map(function(m){
+    var a = DB.arrivals[m.id] || null;
+    var pending = !!(a && a.status === "pending");
+    return [
+      m.leader_name || "", m.teacher_name || "", m.name, roomDisplay(m.room_no, m.house),
+      arrStateName(a),
+      pending && a.etaDate ? a.etaDate : "",
+      pending && a.etaTime ? a.etaTime : "",
+      a && a.note ? a.note : "",
+      a && a.byName ? a.byName : "",
+      a ? expDT(a.atTime || a.firstAt) : ""
+    ];
+  });
+  return expQuickXlsx("报到登记", "报到登记", [head].concat(rows), [10, 10, 10, 12, 16, 13, 13, 24, 10, 17]);
 }
 
 function roomCount(){
@@ -1222,6 +1243,9 @@ function wireArrivals(){
       catch(e){ toast("刷新失败：" + (e.message || "网络异常"), "bad"); }
       paintArrivals();
     };
+  }
+  if($("arExport")){
+    $("arExport").onclick = function(){ expArrivals(); };
   }
   if($("aQ")){
     $("aQ").oninput = function(){ A.q = $("aQ").value; paintMissing(); };
