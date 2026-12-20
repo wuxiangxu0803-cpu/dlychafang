@@ -88,11 +88,11 @@ var NAV = [
     { k: "export",   t: "导出表格",    perm: ["export.data", "wage.export"] }
   ] },
   { g: "mentor", t: "导师类", items: [
-    { k: "mentor_rooms",  t: "导师房间查询" },
-    { k: "mentor_pickup", t: "来程登记" },
+    { k: "mentor_rooms",  t: "导师房间查询", perm: "mentor.rooms" },
+    { k: "mentor_pickup", t: "来程登记",     perm: "mentor.pickup" },
     { k: "arrivals",      t: "报到登记",     perm: "arrive.view" },
-    { k: "mentor_return", t: "返程方式" },
-    { k: "mentor_leave",  t: "离营登记" }
+    { k: "mentor_return", t: "返程方式",     perm: "mentor.return" },
+    { k: "mentor_leave",  t: "离营登记",     perm: "mentor.leave" }
   ] },
   { g: "leader", t: "队长类", items: [] },
   { g: "room", t: "房间类", items: [
@@ -1075,7 +1075,7 @@ async function commitRichSync(){
       (roleUp.length ? "，同步队长权限 " + roleUp.length + " 人（" + esc(roleUp.join("、")) + "）" : "") +
       "。<br><b>没有删除或软删任何查房记录、报到记录、换房流水、房间问题。</b><br>" +
       "营员的编号、识别码保持原样；队长按表里的「队长」列更新（空白格不覆盖）。</div>" +
-      '<div class="bar"><button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'mentor_rooms\')">去设「导师房间查询」字段</button>' +
+      '<div class="bar">' + (can("mentor.rooms") ? '<button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'mentor_rooms\')">去设「导师房间查询」字段</button>' : '') +
       '<button class="btn sm" onclick="goTab(\'progress\')">看查房进度</button></div>';
     toast("安全同步完成", "ok");
   }catch(e){
@@ -1949,6 +1949,7 @@ function tqSavedMeta(){
   return "还没保存过 · 当前用默认字段（姓名、性别、年龄、楼阁、房号）";
 }
 function viewMentorRooms(){
+  if(!can("mentor.rooms")) return '<div class="empty"><b>没有「导师房间查询」权限</b>需要超级管理员在「账号与权限」里给你勾上「导师房间查询」</div>';
   if(!DB.ready) return '<div class="empty"><b>正在读取</b>稍等一下</div>';
   var teachers = tqTeachers();
   if(!TQ.pick || teachers.indexOf(TQ.pick) < 0) TQ.pick = teachers[0] || "";

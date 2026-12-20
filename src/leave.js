@@ -1161,10 +1161,12 @@ function lvAdminKidsSheet(title, sub, kids, kind){
   if($("shCancel")) $("shCancel").onclick = close;
 }
 function viewLeaveAdmin(){
+  if(!can("mentor.leave")) return '<div class="empty"><b>没有「离营登记」权限</b>需要超级管理员在「账号与权限」里给你勾上「离营登记」</div>';
   renderLeaveAdmin();
   return '<div class="empty"><b>正在读取离营情况</b>稍等一下</div>';
 }
 async function renderLeaveAdmin(){
+  if(!can("mentor.leave")) return;
   try{
     await lvLoadDeps(true);
     if(curTab !== "mentor_leave") return;
@@ -1209,10 +1211,12 @@ async function renderLeaveAdmin(){
    后台 · 导师类 · 返程方式（汇总只读）
    ============================================================ */
 function viewReturnAdmin(){
+  if(!can("mentor.return")) return '<div class="empty"><b>没有「返程方式」权限</b>需要超级管理员在「账号与权限」里给你勾上「返程方式」</div>';
   renderReturnAdmin();
   return '<div class="empty"><b>正在读取返程方式</b>稍等一下</div>';
 }
 async function renderReturnAdmin(){
+  if(!can("mentor.return")) return;
   try{
     await lvLoadDeps(true);
     if(curTab !== "mentor_return") return;
@@ -1262,10 +1266,12 @@ async function renderReturnAdmin(){
    后台 · 导师类 · 来程登记（汇总只读 + 按方式统计）
    ============================================================ */
 function viewPickupAdmin(){
+  if(!can("mentor.pickup")) return '<div class="empty"><b>没有「来程登记」权限</b>需要超级管理员在「账号与权限」里给你勾上「来程登记」</div>';
   renderPickupAdmin();
   return '<div class="empty"><b>正在读取来程登记</b>稍等一下</div>';
 }
 async function renderPickupAdmin(){
+  if(!can("mentor.pickup")) return;
   try{
     await lvLoadPicks(true);
     if(curTab !== "mentor_pickup") return;

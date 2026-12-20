@@ -1090,7 +1090,11 @@ var PERMS = [
   ["leave.clear",    "清空离营",   "队长可把本队已离营的孩子清空回未离营"],
   ["status.clear",   "清除登记状态", "后台可清除来程 / 报到 / 返程 / 离营已填状态，让生活老师重填（需单独配给账号）"],
   ["member.edit",    "修改营员名单", "可修改营员名单里的信息（姓名 / 性别 / 年龄 / 楼阁 / 房号 / 生活老师 / 队长 / 全部上传档案），需单独配给账号"],
-  ["mentor.lookup",  "报到处导师查询", "输入孩子姓名查生活老师是谁、电话是多少（只读查询，不改数据）"]
+  ["mentor.lookup",  "报到处导师查询", "输入孩子姓名查生活老师是谁、电话是多少（只读查询，不改数据）"],
+  ["mentor.rooms",   "导师房间查询", "设置生活老师手机端「房间查询」能看到哪些字段并预览；需单独配给账号"],
+  ["mentor.pickup",  "来程登记",     "后台查看全营孩子来程方式与时间汇总、按方式看名单；需单独配给账号"],
+  ["mentor.return",  "返程方式",     "后台查看全营孩子返程方式与离开时间汇总、按方式看名单；需单独配给账号"],
+  ["mentor.leave",   "离营登记",     "后台查看全营孩子已离营 / 未离营情况与离营时间；需单独配给账号"]
 ];
 var PLABEL = {};
 PERMS.forEach(function(p){ PLABEL[p[0]] = p[1]; });
@@ -2711,11 +2715,11 @@ var NAV = [
     { k: "export",   t: "导出表格",    perm: ["export.data", "wage.export"] }
   ] },
   { g: "mentor", t: "导师类", items: [
-    { k: "mentor_rooms",  t: "导师房间查询" },
-    { k: "mentor_pickup", t: "来程登记" },
+    { k: "mentor_rooms",  t: "导师房间查询", perm: "mentor.rooms" },
+    { k: "mentor_pickup", t: "来程登记",     perm: "mentor.pickup" },
     { k: "arrivals",      t: "报到登记",     perm: "arrive.view" },
-    { k: "mentor_return", t: "返程方式" },
-    { k: "mentor_leave",  t: "离营登记" }
+    { k: "mentor_return", t: "返程方式",     perm: "mentor.return" },
+    { k: "mentor_leave",  t: "离营登记",     perm: "mentor.leave" }
   ] },
   { g: "leader", t: "队长类", items: [] },
   { g: "room", t: "房间类", items: [
@@ -3698,7 +3702,7 @@ async function commitRichSync(){
       (roleUp.length ? "，同步队长权限 " + roleUp.length + " 人（" + esc(roleUp.join("、")) + "）" : "") +
       "。<br><b>没有删除或软删任何查房记录、报到记录、换房流水、房间问题。</b><br>" +
       "营员的编号、识别码保持原样；队长按表里的「队长」列更新（空白格不覆盖）。</div>" +
-      '<div class="bar"><button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'mentor_rooms\')">去设「导师房间查询」字段</button>' +
+      '<div class="bar">' + (can("mentor.rooms") ? '<button class="btn primary" style="width:auto;margin:0" onclick="goTab(\'mentor_rooms\')">去设「导师房间查询」字段</button>' : '') +
       '<button class="btn sm" onclick="goTab(\'progress\')">看查房进度</button></div>';
     toast("安全同步完成", "ok");
   }catch(e){
@@ -4572,6 +4576,7 @@ function tqSavedMeta(){
   return "还没保存过 · 当前用默认字段（姓名、性别、年龄、楼阁、房号）";
 }
 function viewMentorRooms(){
+  if(!can("mentor.rooms")) return '<div class="empty"><b>没有「导师房间查询」权限</b>需要超级管理员在「账号与权限」里给你勾上「导师房间查询」</div>';
   if(!DB.ready) return '<div class="empty"><b>正在读取</b>稍等一下</div>';
   var teachers = tqTeachers();
   if(!TQ.pick || teachers.indexOf(TQ.pick) < 0) TQ.pick = teachers[0] || "";
@@ -11762,10 +11767,12 @@ function lvAdminKidsSheet(title, sub, kids, kind){
   if($("shCancel")) $("shCancel").onclick = close;
 }
 function viewLeaveAdmin(){
+  if(!can("mentor.leave")) return '<div class="empty"><b>没有「离营登记」权限</b>需要超级管理员在「账号与权限」里给你勾上「离营登记」</div>';
   renderLeaveAdmin();
   return '<div class="empty"><b>正在读取离营情况</b>稍等一下</div>';
 }
 async function renderLeaveAdmin(){
+  if(!can("mentor.leave")) return;
   try{
     await lvLoadDeps(true);
     if(curTab !== "mentor_leave") return;
@@ -11810,10 +11817,12 @@ async function renderLeaveAdmin(){
    后台 · 导师类 · 返程方式（汇总只读）
    ============================================================ */
 function viewReturnAdmin(){
+  if(!can("mentor.return")) return '<div class="empty"><b>没有「返程方式」权限</b>需要超级管理员在「账号与权限」里给你勾上「返程方式」</div>';
   renderReturnAdmin();
   return '<div class="empty"><b>正在读取返程方式</b>稍等一下</div>';
 }
 async function renderReturnAdmin(){
+  if(!can("mentor.return")) return;
   try{
     await lvLoadDeps(true);
     if(curTab !== "mentor_return") return;
@@ -11863,10 +11872,12 @@ async function renderReturnAdmin(){
    后台 · 导师类 · 来程登记（汇总只读 + 按方式统计）
    ============================================================ */
 function viewPickupAdmin(){
+  if(!can("mentor.pickup")) return '<div class="empty"><b>没有「来程登记」权限</b>需要超级管理员在「账号与权限」里给你勾上「来程登记」</div>';
   renderPickupAdmin();
   return '<div class="empty"><b>正在读取来程登记</b>稍等一下</div>';
 }
 async function renderPickupAdmin(){
+  if(!can("mentor.pickup")) return;
   try{
     await lvLoadPicks(true);
     if(curTab !== "mentor_pickup") return;
