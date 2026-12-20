@@ -819,6 +819,11 @@ tr.grp:hover td{background:#F1F5FD}
 .lksheet table th{position:static}
 .lksheet table td{padding:9px 10px;border-bottom:1px solid var(--line2)}
 .lksheet table tr:last-child td{border-bottom:0}
+/* 迭代 64：后台统计卡点开看名单（弹层加宽；窄屏仍全宽可横向滑动） */
+.sheetbox.wide{max-width:820px}
+.lvsheet table{min-width:680px}
+.lvsheet table th{white-space:nowrap}
+.lvsheet table td.wrap{white-space:normal;word-break:break-word;min-width:110px}
 .wgin{-moz-appearance:textfield;appearance:textfield}
 .wgin::-webkit-outer-spin-button,.wgin::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 @media(max-width:860px){

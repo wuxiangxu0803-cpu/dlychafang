@@ -1060,6 +1060,106 @@ function lvModeStatsHtml(modes, cnt, labelFn, attrName){
       (attrName ? ' ' + attrName + '="' + esc(m[0]) + '"' : "") + '><span>' + esc(m[1]) + "</span><b>" + n + " 人</b></div>";
   }).join("") + "</div>";
 }
+/* 后台「登记汇总」点统计卡看名单（迭代 64）：来程 / 返程 / 离营三页共用。
+   box 是 #aMain；统计卡带 data-lvsk（all/done/none 或 all/left/notleft），方式小卡带 data-lvsm。
+   kind：pickup | return | leave；kids：本页已排序的全部营员。 */
+function lvBindAdminStats(box, kind, kids){
+  box.onclick = function(e){
+    var t = e.target;
+    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-lvsk") != null || t.getAttribute("data-lvsm") != null))) t = t.parentNode;
+    if(!t || t === box) return;
+    var k = t.getAttribute("data-lvsk");
+    if(k != null) return lvAdminOpenList(kind, k, kids);
+    var mv = t.getAttribute("data-lvsm");
+    if(mv != null) return lvAdminOpenList(kind, "mode:" + mv, kids);
+  };
+}
+function lvAdminOpenList(kind, key, kids){
+  var list = [], title = "";
+  var modeKey = key.indexOf("mode:") === 0 ? key.slice(5) : null;
+  if(kind === "pickup"){
+    list = kids.filter(function(m){
+      var d = lvPick(m.id) || {}, f = lvPickFilled(d);
+      if(modeKey != null) return f && d.plan_mode === modeKey;
+      if(key === "done") return f;
+      if(key === "none") return !f;
+      return true;
+    });
+    title = modeKey != null ? ("来程方式 · " + lvPickModeName(modeKey)) :
+      (key === "done" ? "来程登记 · 已填写" : (key === "none" ? "来程登记 · 未填写" : "来程登记 · 全部营员"));
+  }else if(kind === "return"){
+    list = kids.filter(function(m){
+      var d = lvDep(m.id) || {}, f = lvPlanFilled(d);
+      if(modeKey != null) return f && d.plan_mode === modeKey;
+      if(key === "done") return f;
+      if(key === "none") return !f;
+      return true;
+    });
+    title = modeKey != null ? ("返程方式 · " + lvModeName(modeKey)) :
+      (key === "done" ? "返程方式 · 已填写" : (key === "none" ? "返程方式 · 未填写" : "返程方式 · 全部营员"));
+  }else{
+    list = kids.filter(function(m){
+      var left = !!(lvDep(m.id) && lvDep(m.id).left_at);
+      if(key === "done" || key === "left") return left;
+      if(key === "none" || key === "notleft") return !left;
+      return true;
+    });
+    title = (key === "done" || key === "left") ? "离营登记 · 已离营" :
+      ((key === "none" || key === "notleft") ? "离营登记 · 未离营" : "离营登记 · 全部营员");
+  }
+  lvAdminKidsSheet(title, list.length + " 人", list, kind);
+}
+function lvAdminKidsSheet(title, sub, kids, kind){
+  var box = $("sheet");
+  if(!box) return;
+  var head, rowFn;
+  if(kind === "pickup"){
+    head = "<th>房号</th><th>营员姓名</th><th>生活老师</th><th>队长</th><th>来程方式</th><th>来程时间</th><th>其它内容</th>";
+    rowFn = function(m){
+      var d = lvPick(m.id) || {}, f = lvPickFilled(d);
+      return "<tr><td>" + esc(roomDisplay(m.room_no, m.house)) + "</td><td><b>" + esc(m.name) + "</b></td><td>" +
+        esc(m.teacher_name || "—") + "</td><td>" + esc(m.leader_name || "—") + "</td><td>" +
+        esc(f && d.plan_mode ? lvPickModeName(d.plan_mode) : "—") + "</td><td>" +
+        esc(f && d.plan_time ? d.plan_time : "—") + '</td><td class="wrap">' + esc(f && d.plan_other ? d.plan_other : "") + "</td></tr>";
+    };
+  }else if(kind === "return"){
+    head = "<th>房号</th><th>营员姓名</th><th>生活老师</th><th>队长</th><th>离开方式</th><th>离开时间</th><th>其它说明</th>";
+    rowFn = function(m){
+      var d = lvDep(m.id) || {}, f = lvPlanFilled(d);
+      var when = d.plan_time ? lvDate(d.plan_date || PERIOD.end) + " " + d.plan_time : "—";
+      return "<tr><td>" + esc(roomDisplay(m.room_no, m.house)) + "</td><td><b>" + esc(m.name) + "</b></td><td>" +
+        esc(m.teacher_name || "—") + "</td><td>" + esc(m.leader_name || "—") + "</td><td>" +
+        esc(f && d.plan_mode ? lvModeName(d.plan_mode) : "—") + "</td><td>" +
+        esc(f ? when : "—") + '</td><td class="wrap">' + esc(f && d.plan_other ? d.plan_other : "") + "</td></tr>";
+    };
+  }else{
+    head = "<th>房号</th><th>营员姓名</th><th>生活老师</th><th>队长</th><th>状态</th><th>离营时间</th><th>登记人</th>";
+    rowFn = function(m){
+      var d = lvDep(m.id) || {}, left = !!d.left_at;
+      return "<tr><td>" + esc(roomDisplay(m.room_no, m.house)) + "</td><td><b>" + esc(m.name) + "</b></td><td>" +
+        esc(m.teacher_name || "—") + "</td><td>" + esc(m.leader_name || "—") + "</td><td>" +
+        '<span class="tag ' + (left ? "ok" : "") + '">' + (left ? "已离营" : "未离营") + "</span></td><td>" +
+        esc(left ? lvMDHM(d.left_at) : "—") + "</td><td>" + esc(left ? (d.left_by || "—") : "—") + "</td></tr>";
+    };
+  }
+  var rows = (kids || []).map(rowFn).join("");
+  var body = rows
+    ? '<div class="tblwrap lksheet lvsheet" style="border:0"><table><thead><tr>' + head + "</tr></thead><tbody>" + rows + "</tbody></table></div>"
+    : '<div class="empty" style="padding:22px 8px"><b>这一类现在 0 人</b></div>';
+  function close(){
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    box.onclick = null;
+  }
+  box.innerHTML = '<div class="sheetbox wide"><div class="shhead"><div><b>' + esc(title) + "</b>" +
+    (sub ? '<em class="shsub">' + esc(sub) + "</em>" : "") + "</div>" +
+    '<button class="lk" id="shClose">关闭</button></div>' + body +
+    '<div class="mfoot"><button class="btn" id="shCancel">关闭</button></div></div>';
+  box.classList.remove("hidden");
+  box.onclick = function(e){ if(e.target === box) close(); };
+  if($("shClose")) $("shClose").onclick = close;
+  if($("shCancel")) $("shCancel").onclick = close;
+}
 function viewLeaveAdmin(){
   renderLeaveAdmin();
   return '<div class="empty"><b>正在读取离营情况</b>稍等一下</div>';
@@ -1077,10 +1177,11 @@ async function renderLeaveAdmin(){
       "队长端有「清空离营」权限的也可清空本队。</p></div></div>" +
       kqBar("admin") +
       lvStatHtml([
-        { label: "营员总数", value: kids.length },
-        { label: "已离营", value: leftN, tone: "ok" },
-        { label: "未离营", value: kids.length - leftN }
+        { label: "营员总数", value: kids.length, attr: 'data-lvsk="all"' },
+        { label: "已离营", value: leftN, tone: "ok", attr: 'data-lvsk="left"' },
+        { label: "未离营", value: kids.length - leftN, attr: 'data-lvsk="notleft"' }
       ]) +
+      '<p class="ameta" style="margin:10px 0 0;color:var(--sub);font-size:12.5px">点上面任一格看名单</p>' +
       '<div class="tblwrap" style="margin-top:12px" data-lvadm="1"><table><thead><tr><th>生活老师</th><th>营员</th><th>房号</th><th>状态</th><th>离营时间</th><th>登记人</th>' +
       (canClr ? "<th>操作</th>" : "") + "</tr></thead><tbody>";
     kids.forEach(function(m){
@@ -1095,6 +1196,7 @@ async function renderLeaveAdmin(){
     html += "</tbody></table></div>";
     box.innerHTML = html;
     lvBindAdminClear(box);
+    lvBindAdminStats(box, "leave", kids);
   }catch(e){
     if(curTab === "mentor_leave"){
       var b = $("aMain");
@@ -1125,12 +1227,12 @@ async function renderReturnAdmin(){
       (canClr ? "填错了可以点「清除」只清返程方式，离营状态不受影响。" : "清除已填状态需要「清除登记状态」权限。") + "</p></div></div>" +
       kqBar("admin") +
       lvStatHtml([
-        { label: "营员总数", value: kids.length },
-        { label: "已填写", value: done, tone: "ok" },
-        { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "" }
+        { label: "营员总数", value: kids.length, attr: 'data-lvsk="all"' },
+        { label: "已填写", value: done, tone: "ok", attr: 'data-lvsk="done"' },
+        { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "", attr: 'data-lvsk="none"' }
       ]) +
-      '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按返程方式统计（只算已填写的 ' + done + " 人；未填写 " + (kids.length - done) + " 人）</p>" +
-      lvModeStatsHtml(LV_MODES, cnt, lvModeName) +
+      '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按返程方式统计（只算已填写的 ' + done + " 人；未填写 " + (kids.length - done) + " 人）· 点上面任一格看名单</p>" +
+      lvModeStatsHtml(LV_MODES, cnt, lvModeName, "data-lvsm") +
       '<div class="tblwrap" style="margin-top:12px" data-lvadm="1"><table><thead><tr><th>队长</th><th>生活老师</th><th>营员</th><th>房号</th><th>离开方式</th><th>离开时间</th><th>其它说明</th><th>状态</th>' +
       (canClr ? "<th>操作</th>" : "") + "</tr></thead><tbody>";
     kids.forEach(function(m){
@@ -1147,6 +1249,7 @@ async function renderReturnAdmin(){
     html += "</tbody></table></div>";
     box.innerHTML = html;
     lvBindAdminClear(box);
+    lvBindAdminStats(box, "return", kids);
   }catch(e){
     if(curTab === "mentor_return"){
       var b = $("aMain");
@@ -1177,12 +1280,12 @@ async function renderPickupAdmin(){
       (canClr ? "填错了可以点「清除」删掉这条已填状态，让生活老师重填。" : "清除已填状态需要「清除登记状态」权限。") + "</p></div></div>" +
       kqBar("admin") +
       lvStatHtml([
-        { label: "营员总数", value: kids.length },
-        { label: "已填写", value: done, tone: "ok" },
-        { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "" }
+        { label: "营员总数", value: kids.length, attr: 'data-lvsk="all"' },
+        { label: "已填写", value: done, tone: "ok", attr: 'data-lvsk="done"' },
+        { label: "未填写", value: kids.length - done, tone: done < kids.length ? "warn" : "", attr: 'data-lvsk="none"' }
       ]) +
-      '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按来程方式统计（只算已填写的 ' + done + " 人；未填写 " + (kids.length - done) + " 人）</p>" +
-      lvModeStatsHtml(LV_PICK_MODES, cnt, lvPickModeName) +
+      '<p class="ameta" style="margin:12px 0 6px;color:var(--sub);font-size:12.5px">按来程方式统计（只算已填写的 ' + done + " 人；未填写 " + (kids.length - done) + " 人）· 点上面任一格看名单</p>" +
+      lvModeStatsHtml(LV_PICK_MODES, cnt, lvPickModeName, "data-lvsm") +
       '<div class="tblwrap" style="margin-top:12px" data-lvadm="1"><table><thead><tr><th>队长</th><th>生活老师</th><th>营员</th><th>房号</th><th>来程方式</th><th>来程时间</th><th>其它内容</th><th>状态</th>' +
       (canClr ? "<th>操作</th>" : "") + "</tr></thead><tbody>";
     kids.forEach(function(m){
@@ -1199,6 +1302,7 @@ async function renderPickupAdmin(){
     html += "</tbody></table></div>";
     box.innerHTML = html;
     lvBindAdminClear(box);
+    lvBindAdminStats(box, "pickup", kids);
   }catch(e){
     if(curTab === "mentor_pickup"){
       var b = $("aMain");
