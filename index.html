@@ -4076,12 +4076,35 @@ function memListHtml(){
   var canEdit = memCanEdit();
   var q = String(memQuery || "").trim().toLowerCase();
   var words = q ? q.split(/\s+/) : [];
-  var list = DB.members.filter(function(m){
-    if(!words.length) return true;
-    var h = memHay(m);
-    for(var i = 0; i < words.length; i++) if(h.indexOf(words[i]) < 0) return false;
-    return true;
-  });
+  /* 迭代 69：优先按「姓名包含」筛选 —— 输入一个字（如「张」）只留名字里含这个字的人，
+     不再把「张老师」「备注里提到张」的无关营员混进来；姓名里一个都没匹配到时，
+     再退回全字段搜（房号 / 队长 / 编号 / 电话 / 备注…），保证原有搜法不丢 */
+  var list = DB.members, byName = false;
+  if(words.length){
+    var nameHit = DB.members.filter(function(m){
+      var nm = String(m.name || "").toLowerCase();
+      for(var i = 0; i < words.length; i++) if(nm.indexOf(words[i]) < 0) return false;
+      return true;
+    });
+    if(nameHit.length){
+      list = nameHit; byName = true;
+    }else{
+      list = DB.members.filter(function(m){
+        var h = memHay(m);
+        for(var i = 0; i < words.length; i++) if(h.indexOf(words[i]) < 0) return false;
+        return true;
+      });
+    }
+  }
+  var editTip = canEdit ? "" : " · 修改名单信息需要「修改营员名单」权限，找管理员在「账号与权限」里勾选";
+  var sumHtml = "";
+  if(q){
+    sumHtml = byName
+      ? '<p class="hint">按姓名匹配 ' + list.length + " 人（名字里含「" + esc(memQuery) + "」）" + editTip + "</p>"
+      : '<p class="hint">名字里没有含「' + esc(memQuery) + "」的，已按房号 / 队长 / 编号 / 电话 / 备注等全部字段匹配 " + list.length + " 人" + editTip + "</p>";
+  }else if(list.length){
+    sumHtml = '<p class="hint">显示 ' + list.length + " 人" + editTip + "</p>";
+  }
   return '<p class="hint" style="margin:0 0 8px">表格在框内上下滚动；按住底部横向滚动条左右拖动（或 Shift + 鼠标滚轮）可看全部字段' +
     (canEdit ? '，最右侧「修改」按钮固定显示' : "；修改名单信息需要「修改营员名单」权限，找管理员在「账号与权限」里勾选") + "</p>" +
     '<div class="tblwrap memwrap"><table class="memtb"><thead><tr>' +
@@ -4098,9 +4121,7 @@ function memListHtml(){
       }).join("") +
         (canEdit ? '<td class="memop"><button type="button" class="lk" data-memedit="' + esc(m.id) + '">修改</button></td>' : "") + "</tr>";
     }).join("") : '<tr><td colspan="' + (cols.length + (canEdit ? 1 : 0)) + '" style="text-align:center;color:var(--faint)">没有匹配的人</td></tr>') +
-    "</tbody></table></div>" +
-    (list.length ? '<p class="hint">显示 ' + list.length + " 人" +
-      (canEdit ? "" : " · 修改名单信息需要「修改营员名单」权限，找管理员在「账号与权限」里勾选") + "</p>" : "");
+    "</tbody></table></div>" + sumHtml;
 }
 function viewMembers(){
   if(!DB.ready) return '<div class="empty"><b>正在读取</b>稍等一下</div>';
@@ -4108,7 +4129,7 @@ function viewMembers(){
   var canEdit = memCanEdit();
   return '<div class="hd"><div><h2>营员名单</h2><p>共 ' + DB.members.length + " 人 · 显示上传的全部信息（" + cols.length + " 项）" +
     (canEdit ? " · 最右侧固定显示「修改」" : "") + "</p></div></div>" +
-    '<div class="bar" style="margin:0 0 12px"><input id="memQ" type="search" placeholder="搜姓名 / 房号 / 队长 / 编号 / 电话 / 备注…" value="' + esc(memQuery) +
+    '<div class="bar" style="margin:0 0 12px"><input id="memQ" type="search" placeholder="搜姓名（打一个字就能筛）/ 房号 / 队长 / 编号 / 电话 / 备注…" value="' + esc(memQuery) +
     '" style="height:38px;padding:0 12px;border:1px solid var(--line);border-radius:10px;width:320px;max-width:100%"></div>' +
     '<div id="memList">' + memListHtml() + "</div>";
 }
