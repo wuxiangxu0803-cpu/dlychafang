@@ -181,7 +181,7 @@ function renderTeacherReturn(){
   if($("tSync")) $("tSync").textContent = "共 " + T.kids.length + " 人 · 已填 " + done + " · 未填 " + (T.kids.length - done);
   if($("tNote")) $("tNote").textContent = "离开日期为每期最后一天 " + lvDate(PERIOD.end) + "，具体时间自己填；填完点保存";
 
-  var html = '<div class="lvhead"><b>离开日期</b><span>' + esc(lvDate(PERIOD.end)) + '（本期最后一天）</span></div>';
+  var html = kqBar("teacher") + '<div class="lvhead"><b>离开日期</b><span>' + esc(lvDate(PERIOD.end)) + '（本期最后一天）</span></div>';
   T.kids.forEach(function(m){
     var d = lvDep(m.id) || {};
     var mode = d.plan_mode || "";
@@ -286,7 +286,7 @@ function renderTeacherPickup(){
   if($("tSync")) $("tSync").textContent = "共 " + T.kids.length + " 人 · 已填 " + done + " · 未填 " + (T.kids.length - done);
   if($("tNote")) $("tNote").textContent = "选孩子的来程方式；选「家长自行送 / 高铁太子城接驳车」要填具体时间；选「其它」自己填内容";
 
-  var html = "";
+  var html = kqBar("teacher");
   T.kids.forEach(function(m){
     var d = lvPick(m.id) || {};
     var mode = d.plan_mode || "";
@@ -413,7 +413,7 @@ function renderTeacherLeave(){
   if($("tSync")) $("tSync").textContent = "共 " + T.kids.length + " 人 · 已离营 " + leftN + " · 未离营 " + (T.kids.length - leftN);
   if($("tNote")) $("tNote").textContent = "孩子走了点「已离营」，系统自动记录离营时间；点了不能改回";
 
-  var html = "";
+  var html = kqBar("teacher");
   T.kids.forEach(function(m){
     var d = lvDep(m.id) || {};
     var left = !!d.left_at;
@@ -716,7 +716,7 @@ function renderLeadPickup(){
     $("ldBar").style.background = done === kids.length ? "var(--ok)" : "var(--brand)";
   }
   if($("ldSync")) $("ldSync").textContent = "本队 " + kids.length + " 人 · 未填写 " + (kids.length - done) + " 人 · 每 " + refreshSec("rt_leader") + " 秒自动刷新";
-  var html = '<p class="lday">' + esc(LD.day) + " · 来程登记（只读）· 你队的孩子怎么来营</p>" +
+  var html = kqBar("lead") + '<p class="lday">' + esc(LD.day) + " · 来程登记（只读）· 你队的孩子怎么来营</p>" +
     lvStatHtml([
       { label: "本队营员", value: kids.length, attr: 'data-lpk="all"' },
       { label: "已填写", value: done, tone: "ok", attr: 'data-lpk="done"' },
@@ -780,7 +780,7 @@ function renderLeadReturn(){
     $("ldBar").style.background = done === kids.length ? "var(--ok)" : "var(--brand)";
   }
   if($("ldSync")) $("ldSync").textContent = "本队 " + kids.length + " 人 · 未填写 " + (kids.length - done) + " 人 · 每 " + refreshSec("rt_leader") + " 秒自动刷新";
-  var html = '<p class="lday">' + esc(LD.day) + " · 返程登记（只读）· 你队的孩子怎么离开</p>" +
+  var html = kqBar("lead") + '<p class="lday">' + esc(LD.day) + " · 返程登记（只读）· 你队的孩子怎么离开</p>" +
     lvStatHtml([
       { label: "本队营员", value: kids.length, attr: 'data-lrk="all"' },
       { label: "已填写", value: done, tone: "ok", attr: 'data-lrk="done"' },
@@ -849,7 +849,7 @@ function renderLeadLeave(){
     $("ldBar").style.background = leftN === kids.length ? "var(--ok)" : "var(--brand)";
   }
   if($("ldSync")) $("ldSync").textContent = "本队 " + kids.length + " 人 · 未离营 " + (kids.length - leftN) + " 人 · 每 " + refreshSec("rt_leader") + " 秒自动刷新";
-  var html = '<p class="lday">' + esc(LD.day) + " · 离营状态（只读）· 你队的孩子走没走</p>" +
+  var html = kqBar("lead") + '<p class="lday">' + esc(LD.day) + " · 离营状态（只读）· 你队的孩子走没走</p>" +
     lvStatHtml([
       { label: "本队营员", value: kids.length, attr: 'data-llk="all"' },
       { label: "已离营", value: leftN, tone: "ok", attr: 'data-llk="left"' },
@@ -1075,6 +1075,7 @@ async function renderLeaveAdmin(){
     var html = '<div class="hd"><div><h2>离营登记</h2><p>生活老师在手机上点「已离营」后这里实时显示。' +
       (canClr ? "点错了可以点右边的「清除」回到未离营，生活老师可重新登记；" : "（清除已填状态需要「清除登记状态」权限，当前账号未开通；）") +
       "队长端有「清空离营」权限的也可清空本队。</p></div></div>" +
+      kqBar("admin") +
       lvStatHtml([
         { label: "营员总数", value: kids.length },
         { label: "已离营", value: leftN, tone: "ok" },
@@ -1122,6 +1123,7 @@ async function renderReturnAdmin(){
     });
     var html = '<div class="hd"><div><h2>返程方式</h2><p>生活老师在手机上填写的孩子返程信息汇总；离开日期统一为每期最后一天 ' + esc(lvDate(PERIOD.end)) + "。" +
       (canClr ? "填错了可以点「清除」只清返程方式，离营状态不受影响。" : "清除已填状态需要「清除登记状态」权限。") + "</p></div></div>" +
+      kqBar("admin") +
       lvStatHtml([
         { label: "营员总数", value: kids.length },
         { label: "已填写", value: done, tone: "ok" },
@@ -1173,6 +1175,7 @@ async function renderPickupAdmin(){
     });
     var html = '<div class="hd"><div><h2>来程登记</h2><p>生活老师在手机上填写的孩子来程信息汇总；「家长自行送」「高铁太子城接驳车」带具体时间，「其它」必须填具体内容。' +
       (canClr ? "填错了可以点「清除」删掉这条已填状态，让生活老师重填。" : "清除已填状态需要「清除登记状态」权限。") + "</p></div></div>" +
+      kqBar("admin") +
       lvStatHtml([
         { label: "营员总数", value: kids.length },
         { label: "已填写", value: done, tone: "ok" },
@@ -1366,4 +1369,166 @@ async function saveWageTable(){
     toast("保存失败：" + (e.message || "网络异常"), "bad");
     btns.forEach(function(b){ if(b){ b.disabled = false; b.textContent = "确定保存"; } });
   }
+}
+
+/* ============================================================
+   迭代 63：来程 / 报到 / 返程 / 离营四板块顶部「孩子状态查询」
+   - 后台（admin）/ 队长端（lead）/ 老师端（teacher）共用同一个组件
+   - 输入孩子姓名（支持部分匹配、自动忽略空格；英文名不区分大小写），
+     直接列出匹配到的孩子：房号 / 生活老师 / 队长 + 来程 / 报到 / 返程 / 离营 四项状态
+   - 状态来自同一批全局数据：来程 LV.picks、返程 + 离营 LV.deps、报到 DB.arrivals；
+     某个板块还没加载时（跨页查）会先按需加载，加载完自动刷新结果
+   - 轮询重绘整页时用 KQ.q / KQ.focus 回填并恢复焦点，输入到一半不被刷新打断
+   ============================================================ */
+var KQ = { q: {}, focus: {}, loading: false, done: false, err: false };
+function kqKids(scope){
+  if(scope === "lead") return (typeof LD !== "undefined" && LD.kids) || [];
+  if(scope === "teacher") return (typeof T !== "undefined" && T.kids) || [];
+  return (typeof DB !== "undefined" && DB.members) || [];
+}
+function kqScopeNote(scope){
+  if(scope === "lead") return "（只查本队）";
+  if(scope === "teacher") return "（只查你名下）";
+  return "";
+}
+function kqStatusOf(m){
+  var out = [];
+  /* 来程 */
+  var p = lvPick(m.id) || {};
+  var pf = lvPickFilled(p);
+  var ptxt = pf ? (lvPickModeName(p.plan_mode) + (p.plan_time ? " " + p.plan_time : "") + (p.plan_other ? "（" + p.plan_other + "）" : "")) : "未填";
+  out.push({ label: "来程", text: ptxt, tone: pf ? "ok" : "" });
+  /* 报到（未登记 / 未到达 / 已到达未录公安网 / 已到达并录公安网） */
+  var a = (typeof DB !== "undefined" && DB.arrivals && DB.arrivals[m.id]) || null;
+  var at, atone;
+  if(!a){ at = "未登记"; atone = ""; }
+  else if(a.status === "arrived"){
+    if(typeof arrIsPolice === "function" && arrIsPolice(a)){ at = "已到达并录公安网"; atone = "ok"; }
+    else { at = "已到达未录公安网"; atone = "b"; }
+  }else{
+    at = "未到达" + (a.etaDate ? " · 预计 " + etaText(a) + (etaOverdue(a) ? "（已超时）" : "") : " · 未填预计时间");
+    if(a.note) at += " · " + a.note;
+    atone = "warn";
+  }
+  out.push({ label: "报到", text: at, tone: atone });
+  /* 返程方式 + 离营 */
+  var d = lvDep(m.id) || {};
+  var rf = lvPlanFilled(d);
+  var rtxt = rf ? ((d.plan_time ? lvDate(d.plan_date || PERIOD.end) + " " + d.plan_time + " · " : "") +
+    lvModeName(d.plan_mode) + (d.plan_other ? "（" + d.plan_other + "）" : "")) : "未填";
+  out.push({ label: "返程", text: rtxt, tone: rf ? "ok" : "" });
+  var left = !!d.left_at;
+  out.push({ label: "离营", text: left ? ("已离营 " + lvMDHM(d.left_at) + (d.left_by ? " · " + d.left_by : "")) : "未离营", tone: left ? "ok" : "" });
+  return out;
+}
+function kqResHtml(scope, q){
+  var kw = String(q || "").replace(/[\s\u3000]/g, "").toLowerCase();
+  if(!kw) return "";
+  if(typeof LV === "undefined") return "";
+  if(!LV.pickReady || !LV.depReady) return '<div class="kqmsg">正在读取来程 / 报到 / 返程 / 离营状态…</div>';
+  var kids = kqKids(scope), hit = [];
+  for(var i = 0; i < kids.length; i++){
+    var m = kids[i];
+    var nm = String(m.name || "").replace(/[\s\u3000]/g, "").toLowerCase();
+    if(nm.indexOf(kw) >= 0) hit.push(m);
+  }
+  if(!hit.length) return '<div class="kqmsg">没有找到姓名包含「' + esc(q) + '」的孩子' + kqScopeNote(scope) + '</div>';
+  var total = hit.length;
+  if(hit.length > 30) hit = hit.slice(0, 30);
+  var html = '<div class="kqhead">找到 ' + total + ' 个孩子' + (total > 30 ? "（只显示前 30 个，输入更全的姓名更准）" : "") + ' · 来程 / 报到 / 返程 / 离营 一眼看全</div>';
+  hit.forEach(function(m){
+    var st = kqStatusOf(m);
+    html += '<div class="kqrow">' +
+      '<div class="kqt"><b>' + esc(m.name) + '</b><span>' + esc(roomDisplay(m.room_no, m.house)) +
+        ' · 生活老师 ' + esc(m.teacher_name || "—") + (m.leader_name ? " · 队长 " + esc(m.leader_name) : "") + '</span></div>' +
+      '<div class="kqst">' + st.map(function(x){
+        return '<span class="tag ' + x.tone + '"><em>' + esc(x.label) + '</em>' + esc(x.text) + '</span>';
+      }).join("") + '</div>' +
+      '</div>';
+  });
+  return html;
+}
+function kqRefresh(){
+  if(typeof document === "undefined" || !document.querySelectorAll) return;
+  var bars = document.querySelectorAll(".kqbar");
+  for(var i = 0; i < bars.length; i++){
+    var bar = bars[i], scope = bar.getAttribute("data-kqscope") || "admin";
+    var res = bar.querySelector("[data-kqres]");
+    if(!res) continue;
+    var q = String(KQ.q[scope] || "").trim();
+    if(!q){ res.className = "kqres hidden"; res.innerHTML = ""; continue; }
+    res.className = "kqres";
+    res.innerHTML = kqResHtml(scope, q);
+  }
+  if(bars.length) kqEnsure();
+}
+/* 跨页查状态：来程 / 返程数据按需补加载（已加载直接返回；失败后等下一次输入再重试） */
+function kqEnsure(){
+  if(typeof LV === "undefined") return;
+  if(LV.pickReady && LV.depReady){ KQ.done = true; return; }
+  if(KQ.loading || KQ.done || KQ.err) return;
+  KQ.loading = true;
+  var ps = [];
+  try{ if(!LV.pickReady) ps.push(lvLoadPicks().catch(function(){})); }catch(e){}
+  try{ if(!LV.depReady) ps.push(lvLoadDeps().catch(function(){})); }catch(e){}
+  if(!ps.length){ KQ.loading = false; return; }
+  Promise.all(ps).then(function(){
+    KQ.loading = false;
+    if(LV.pickReady && LV.depReady) KQ.done = true; else KQ.err = true;
+    kqRefresh();
+  }, function(){
+    KQ.loading = false; KQ.err = true; kqRefresh();
+  });
+}
+function kqAfterRender(){
+  if(typeof document === "undefined" || !document.querySelectorAll) return;
+  var ins = document.querySelectorAll("[data-kqinput]");
+  for(var i = 0; i < ins.length; i++){
+    var el = ins[i], scope = el.getAttribute("data-kqinput") || "admin";
+    if(KQ.focus[scope] && document.activeElement !== el){
+      try{
+        el.focus();
+        var v = el.value, n = v.length;
+        if(el.setSelectionRange) el.setSelectionRange(n, n);
+      }catch(e){}
+    }
+  }
+}
+function kqWire(){
+  if(typeof document === "undefined" || document.__kqBound) return;
+  document.__kqBound = 1;
+  document.addEventListener("input", function(e){
+    var t = e.target;
+    if(!t || !t.getAttribute || !t.getAttribute("data-kqinput")) return;
+    var scope = t.getAttribute("data-kqinput") || "admin";
+    KQ.q[scope] = t.value;
+    KQ.focus[scope] = true;   /* 正在输入 = 有焦点；轮询重绘后自动恢复焦点，不打断打字 */
+    KQ.err = false; KQ.done = (typeof LV !== "undefined" && LV.pickReady && LV.depReady);
+    kqRefresh();
+  });
+  document.addEventListener("focusin", function(e){
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute("data-kqinput")) KQ.focus[t.getAttribute("data-kqinput") || "admin"] = true;
+  });
+  document.addEventListener("focusout", function(e){
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute("data-kqinput")) KQ.focus[t.getAttribute("data-kqinput") || "admin"] = false;
+  });
+}
+function kqBar(scope){
+  scope = scope || "admin";
+  kqWire();
+  var q = KQ.q[scope] || "";
+  var html = '<div class="kqbar" data-kqscope="' + esc(scope) + '">' +
+    '<div class="kqinwrap"><span class="kqico" aria-hidden="true">查</span>' +
+    '<input class="kqin" type="search" inputmode="search" data-kqinput="' + esc(scope) + '" value="' + esc(q) +
+      '" placeholder="输入孩子姓名，查 来程 / 报到 / 返程 / 离营 状态" autocomplete="off" aria-label="查孩子姓名看状态">' +
+    '</div>' +
+    '<div class="kqres' + (q ? "" : " hidden") + '" data-kqres="' + esc(scope) + '">' + (q ? kqResHtml(scope, q) : "") + '</div>' +
+    '</div>';
+  setTimeout(function(){
+    kqAfterRender();
+    if(KQ.q[scope]) kqRefresh();
+  }, 0);
+  return html;
 }

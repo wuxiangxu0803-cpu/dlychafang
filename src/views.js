@@ -785,19 +785,25 @@ function parseRichSheet(arr, heads, ws){
     rec.matchId = m ? m.id : "";
     var exOld = (m && m.extra) || {};
     var exDiff = false;
+    /* 迭代 63：重新上传只补「表里新填的 / 改动的」——表里空格不算差异（不会覆盖系统已有内容） */
     Object.keys(rec.extra).forEach(function(k){
-      var a = exOld[k] == null ? "" : String(exOld[k]);
-      if(a !== String(rec.extra[k])) exDiff = true;
+      var nv = String(rec.extra[k] == null ? "" : rec.extra[k]).trim();
+      if(!nv) return;
+      var a = exOld[k] == null ? "" : String(exOld[k]).trim();
+      if(a !== nv) exDiff = true;
     });
     rec.extraChanged = exDiff;
     if(m){
       matched++;
       var diffs = [];
-      if(String(m.gender || "") !== String(rec.gender || "")) diffs.push("性别");
-      if(String(m.age == null ? "" : m.age) !== String(rec.age == null ? "" : rec.age)) diffs.push("年龄");
-      if(String(m.room_no || "") !== String(rec.room_no || "")) diffs.push("房号");
-      if(String(m.house || "") !== String(rec.house || "")) diffs.push("楼阁");
-      if(String(m.teacher_name || "") !== String(rec.teacher_name || "")) diffs.push("生活老师");
+      if(rec.gender && String(m.gender || "") !== String(rec.gender)) diffs.push("性别");
+      if(rec.age != null && String(m.age == null ? "" : m.age) !== String(rec.age)) diffs.push("年龄");
+      /* 分房：表里给出房号或「不住宿」才比较 / 更新；表里房号空白保留现有房间 */
+      if(rec.noStay || rec.room_no){
+        if(String(m.room_no || "") !== String(rec.room_no || "")) diffs.push("房号");
+        if(String(m.house || "") !== String(rec.house || "")) diffs.push("楼阁");
+      }
+      if(rec.teacher_name && String(m.teacher_name || "") !== String(rec.teacher_name)) diffs.push("生活老师");
       if(rec.leader_name && String(m.leader_name || "") !== String(rec.leader_name)) diffs.push("队长");
       rec.diffs = diffs;
       if(diffs.length) changed++;
@@ -841,8 +847,9 @@ function renderRichPreview(){
       (R.changed ? '<span class="tag warn">基础字段变化 ' + R.changed + " 人</span>" : '<span class="tag ok">基础字段 0 变化</span>') +
       (R.extraChanged ? '<span class="tag b">补充扩展字段 ' + R.extraChanged + " 人</span>" : "") +
     "</div>" +
-    '<div class="note ok" style="margin-top:12px"><b>安全保护：只更新 / 补充，不删除任何记录</b><br>' +
+    '<div class="note ok" style="margin-top:12px"><b>安全保护：只补 / 只改，不删除、不动已有且没改动的部分</b><br>' +
       "· 保留现有 " + DB.members.length + " 人的营员编号、序号、识别码、住宿区间<br>" +
+      "· 已有成员按姓名匹配：<b>表里空白的格子不覆盖系统里已有的内容</b>（包括手工补过的电话 / 档案 / 房号）；表里有值且与现在不同 = 你的改动，才更新；表里和现在一样的跳过不写<br>" +
       (R.map.leader != null
         ? "· 表里有「队长」列：该格有名字就更新成表里的队长，空白不覆盖现有队长<br>"
         : "· <b>本表没识别到「队长」列</b>（表头要有「营员队长 / 带队队长 / 队长」），导入后队长会留空<br>") +
@@ -960,34 +967,57 @@ async function commitRichSync(){
           }
         }
       }
-      /* 2) 成员：按姓名匹配；保留 id/seq/code/leader_name；合并扩展字段 */
+      /* 2) 成员：按姓名匹配；保留 id/seq/code/leader_name；合并扩展字段
+         迭代 63：重新上传 = 只补「表里新填的 / 我改动的」，已有且没改动的部分不动：
+         · 表里空白（性别 / 年龄 / 房号 / 楼阁 / 生活老师 / 队长 / 扩展字段）→ 不覆盖系统已有值
+         · 表里有值且与现在不同 → 视为改动，更新
+         · 表里有值且与现在相同 → 不重复写库（真正只写变化） */
       var m = byName[rec.name];
-      var ex = {};
-      if(m && m.extra && typeof m.extra === "object") Object.keys(m.extra).forEach(function(k){ ex[k] = m.extra[k]; });
-      Object.keys(rec.extra).forEach(function(k){ ex[k] = rec.extra[k]; });
       if(m){
-        var patch = {
-          gender: rec.gender || m.gender || null,
-          age: rec.age != null ? rec.age : m.age,
-          room_no: rec.noStay ? NOSTAY : rec.room_no,
-          house: rec.noStay ? null : rec.house,
-          room_id: rId || null,
-          teacher_name: rec.teacher_name || m.teacher_name || null,
-          extra: ex
-        };
+        var patch = {};
+        if(rec.gender && String(m.gender || "") !== String(rec.gender)) patch.gender = rec.gender;
+        if(rec.age != null && String(m.age == null ? "" : m.age) !== String(rec.age)) patch.age = rec.age;
+        var recHasRoom = rec.noStay || !!rec.room_no;
+        if(recHasRoom){
+          var newRoomNo = rec.noStay ? NOSTAY : rec.room_no;
+          var newHouse = rec.noStay ? null : (rec.house || null);
+          if(String(m.room_no || "") !== String(newRoomNo || "")) patch.room_no = newRoomNo;
+          if(String(m.house || "") !== String(newHouse || "")) patch.house = newHouse;
+          var newRoomId = rec.noStay ? null : (rId || null);
+          if(String(m.room_id || "") !== String(newRoomId || "")) patch.room_id = newRoomId;
+        }
+        if(rec.teacher_name && String(m.teacher_name || "") !== String(rec.teacher_name)) patch.teacher_name = rec.teacher_name;
         /* 迭代 50：表里「队长」格有名字才覆盖；空白保留现有队长（不把手工设的冲掉） */
-        if(rec.leader_name) patch.leader_name = rec.leader_name;
-        await TB("fy_members").update(patch).eq("id", m.id);
-        if(rec.leader_name) m.leader_name = rec.leader_name;
+        if(rec.leader_name && String(m.leader_name || "") !== String(rec.leader_name)) patch.leader_name = rec.leader_name;
+        /* 扩展字段：只补表里非空的键；空串 / 空白不覆盖已有；只把真正变化的键合并进 extra */
+        var ex = {};
+        if(m.extra && typeof m.extra === "object") Object.keys(m.extra).forEach(function(k){ ex[k] = m.extra[k]; });
+        var exChanged = false;
+        Object.keys(rec.extra).forEach(function(k){
+          var nv = rec.extra[k];
+          if(nv == null || String(nv).trim() === "") return;
+          var ov = ex[k] == null ? "" : String(ex[k]);
+          if(ov !== String(nv)){ ex[k] = nv; exChanged = true; }
+        });
+        if(exChanged) patch.extra = ex;
+        if(Object.keys(patch).length){
+          await TB("fy_members").update(patch).eq("id", m.id);
+          Object.keys(patch).forEach(function(k){ m[k] = patch[k]; });
+        }
         updates++;
       }else{
+        var exNewRow = {};
+        Object.keys(rec.extra).forEach(function(k){
+          var nv = rec.extra[k];
+          if(nv != null && String(nv).trim() !== "") exNewRow[k] = nv;
+        });
         var seq = takeSeq();
         var nm = {
           id: PERIOD.id + "-" + pad3(seq), period_id: PERIOD.id, seq: seq, name: rec.name,
           gender: rec.gender || null, age: rec.age,
           room_id: rId || null,
           room_no: rec.noStay ? NOSTAY : rec.room_no, house: rec.noStay ? null : rec.house,
-          teacher_name: rec.teacher_name, leader_name: rec.leader_name || "", code: null, extra: rec.extra, deleted: false
+          teacher_name: rec.teacher_name, leader_name: rec.leader_name || "", code: null, extra: exNewRow, deleted: false
         };
         await insertRows("fy_members", [nm]);
         DB.members.push(nm);
@@ -1036,7 +1066,7 @@ async function commitRichSync(){
     if($("st2")) $("st2").className = "done";
     if($("st3")) $("st3").className = "on";
     $("impBody").innerHTML = '<div class="note ok"><b>安全同步完成</b><br>' +
-      "匹配现有 " + R.matched + " 人（更新档案 " + updates + " 条，其中基础字段变化 " + R.changed + " 人）" +
+      "匹配现有 " + R.matched + " 人（其中基础字段变化 " + R.changed + " 人、扩充字段有变化 " + (R.extraChanged || 0) + " 人，未变化的不动）" +
       (added ? "，新增 " + added + " 人" : "") +
       (roomsUpd ? "，更新房间 " + roomsUpd + " 间" : "") + (roomsAdd ? "，新增房间 " + roomsAdd + " 间" : "") +
       (stUp ? "，同步老师电话 " + stUp + " 个" : "") +

@@ -361,7 +361,7 @@ function renderTeacher(){
     return;
   }
 
-  var html = "";
+  var html = kqBar("teacher");
   T.rooms.forEach(function(r){
     var s = r.s;
     var dot = s.arrived === s.total ? " ok" : (s.pending || s.over ? " warn" : "");
@@ -610,7 +610,8 @@ function viewArrivals(){
   var html = '<div class="hd"><div><h2>报到登记</h2><p id="arSub">' + esc(PERIOD.label) + " · 报到日 " +
       esc(dmd(arriveDay())) + " · " + DB.members.length + " 人 / " + roomCount() + " 间房" + nsSummary() + "</p></div>" +
     '<div class="bar"><span class="hint" id="arNote" style="margin:0"></span>' +
-      '<button class="btn sm" id="arReload">刷新</button></div></div>';
+      '<button class="btn sm" id="arReload">刷新</button></div></div>' +
+    kqBar("admin");
 
   /* 迭代 48：上方统计只分三类 —— 已到达并录公安网 / 已到达未录公安网 / 未到（未到 = 未到达 + 还没登记） */
   html += '<div class="agrid three" id="aGrid">' +

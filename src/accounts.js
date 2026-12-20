@@ -623,6 +623,8 @@ var AUD_ACT = {
   "transfer.manage": "登记换房",
   "period.manage": "期管理",
   "period.arrive": "改报到日",
+  "period.clear": "清空期业务数据",
+  "account.resetall": "全部账号重置初始密码",
   "account.create": "建账号",
   "account.perms": "改权限",
   "account.resetpwd": "重置密码",
@@ -726,6 +728,10 @@ function auditBrief(r){
     return (b.room || "—") + " → " + (a.room || "—") + " · 老师 " + (b.teacher || "—") + " → " + (a.teacher || "—") +
       " · 队长 " + (a.leaders || "—") + (a.eff ? " · " + md(a.eff) + " 起" : "");
   if(act === "room.assign") return (a.sync || "校准名单房号") + (a.fixed != null ? " · " + a.fixed + " 人" : "");
+  if(act === "period.clear"){
+    return "清空 " + (r.target || "") + " 的名单 / 房间 / 来程 / 报到 / 返程 / 离营 / 查房 / 换房 / 工资数据（保留账号、权限、期配置与老师档案）";
+  }
+  if(act === "account.resetall") return "全部 " + ((a && a.count) || "") + " 个账号密码重置为初始密码（下次登录必须改密）";
   if(act === "period.manage"){
     if(a.status === "archived") return "存档期 " + (r.target || "");
     if(a.status === "active" && a.start) return "新建 " + (r.target || "") + " · " + a.start + "~" + a.end + "，设为进行中";

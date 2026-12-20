@@ -531,7 +531,7 @@ function renderLeadArrive(){
     }
   }
 
-  var html = '<p class="lday">' + esc(LD.day) + " · 报到状态：队长可清空点错的，不能修改；登记是生活老师做的</p>";
+  var html = kqBar("lead") + '<p class="lday">' + esc(LD.day) + " · 报到状态：队长可清空点错的，不能修改；登记是生活老师做的</p>";
   if(ARR.err){
     html += '<div class="lprev"><span class="tag bad">报到数据读不出来</span>' +
       '<span class="sub">' + esc(ARR.err) + "，切到别处再切回来会重新读</span></div>";
