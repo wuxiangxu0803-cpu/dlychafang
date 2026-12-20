@@ -1048,6 +1048,7 @@ var PERMS = [
   ["room.assign",    "房间与分房", "查看房态、调整孩子房间"],
   ["transfer.manage","登记换房",   "记录换房并同步名单"],
   ["account.manage", "账号与权限", "建账号、分配功能点"],
+  ["perm.assign",    "分配权限",   "给账号勾选 / 修改功能点、改角色；不勾只能查看，不能分配权限"],
   ["export.data",    "导出表格",   "导出查房台账（五个维度，不含工资）"],
   ["board.view",     "全营进度",   "只读查看查房进度"],
   ["record.clear",   "清空重来",   "删除某一天的查房记录 / 删掉误报的房间问题"],
@@ -1078,7 +1079,7 @@ var VIEW_TAB = "fy_view_tab";
 /* 往期存档只读时，这些功能点一律不给 —— 数据一条不删，只是不能再改 */
 var RO_BLOCK = {
   "roster.import": 1, "room.assign": 1, "transfer.manage": 1,
-  "account.manage": 1, "record.clear": 1, "record.edit": 1, "record.del": 1, "record.undo": 1, "check.own": 1, "arrive.manage": 1,
+  "account.manage": 1, "perm.assign": 1, "record.clear": 1, "record.edit": 1, "record.del": 1, "record.undo": 1, "check.own": 1, "arrive.manage": 1,
   "leave.clear": 1, "status.manage": 1, "live.manage": 1, "status.clear": 1, "member.edit": 1
 };
 /* 迭代 62：staff / staffMap 缓存 fy_staff（生活老师电话的最终兜底，见 tqAttr teacher_phone） */
@@ -5275,13 +5276,14 @@ async function savePerms(id, keys){
 }
 
 /* ---------- 权限勾选框 ---------- */
-function permGrid(checked, isAdmin){
+function permGrid(checked, isAdmin, ro){
   var set = {};
   (checked || []).forEach(function(k){ set[k] = 1; });
   return '<div class="pgrid">' + PERMS.map(function(p){
-    var on = isAdmin || set[p[0]];
+    var on = isAdmin ? true : !!set[p[0]];
+    var dis = isAdmin || ro;
     return '<label class="pitem"><input type="checkbox" data-perm="' + p[0] + '"' +
-      (on ? " checked" : "") + (isAdmin ? " disabled" : "") + "><span>" + esc(p[1]) +
+      (on ? " checked" : "") + (dis ? " disabled" : "") + "><span>" + esc(p[1]) +
       "<small>" + esc(p[2]) + "</small></span></label>";
   }).join("") + "</div>";
 }
@@ -5336,9 +5338,11 @@ async function renderAccounts(){
   var missing = ls.order.filter(function(n){ return !coveredL[n] && !fixMap[n]; });
   var missT = ts.order.filter(function(n){ return !coveredT[n] && !fixMap[n]; });
 
+  var canAssign = can("perm.assign");
   var html = '<div class="hd"><div><h2>账号与权限</h2><p>登录名就是人名，密码由本人第一次登录时自己设</p></div>' +
-    '<button class="btn primary sm2" id="acNew">+ 新建账号</button></div>';
+    (canAssign ? '<button class="btn primary sm2" id="acNew">+ 新建账号</button>' : "") + '</div>';
 
+  if(!canAssign) html += '<div class="note" style="margin-bottom:12px">你的账号没有「分配权限」功能点：可以查看每个人的权限、重置非超级管理员密码，但不能新建账号、改角色或给别人勾权限。</div>';
   if(ACCT.err) html += '<div class="note bad">账号读不出来：' + esc(ACCT.err) + "（检查网络后刷新）</div>";
 
   if(fixList.length){
@@ -5347,23 +5351,27 @@ async function renderAccounts(){
         return esc(x.name) + "（现在是" + (x.acc.role === "teacher" ? "生活老师" : (x.acc.role === "staff" ? "工作人员" : "其他账号")) +
           "，" + x.kids + " 人 / " + x.rooms + " 间房）";
       }).join("、") +
-      '<div class="bar" style="margin-top:10px"><button class="btn primary sm2" id="acFixRoles">一键改为队长权限</button></div>' +
-      '<p class="hint" style="margin:8px 0 0">会把角色改成队长、绑定到本人，并勾上「本队查房」+「撤销登记」；不改密码、不动已有记录。</p></div>';
+      (canAssign
+        ? '<div class="bar" style="margin-top:10px"><button class="btn primary sm2" id="acFixRoles">一键改为队长权限</button></div>' +
+          '<p class="hint" style="margin:8px 0 0">会把角色改成队长、绑定到本人，并勾上「本队查房」+「撤销登记」；不改密码、不动已有记录。</p>'
+        : '<p class="hint" style="margin:8px 0 0">需要「分配权限」的账号（超级管理员）处理。</p>') + '</div>';
   }
   if(missing.length){
     html += '<div class="note" style="margin-bottom:12px"><b>有 ' + missing.length + " 位队长还没账号</b><br>" +
       missing.map(function(n){
         return esc(n) + "（" + ls.map[n].kids + " 人 / " + Object.keys(ls.map[n].rooms).length + " 间房）";
       }).join("、") +
-      '<div class="bar" style="margin-top:10px"><button class="btn primary sm2" id="acBulk">给这些队长一键建号</button></div></div>';
+      (canAssign ? '<div class="bar" style="margin-top:10px"><button class="btn primary sm2" id="acBulk">给这些队长一键建号</button></div>'
+        : '<p class="hint" style="margin:8px 0 0">需要「分配权限」的账号（超级管理员）处理。</p>') + '</div>';
   }
   if(missT.length){
     html += '<div class="note" style="margin-bottom:12px"><b>有 ' + missT.length + " 位生活老师还没账号</b><br>" +
       missT.map(function(n){
         return esc(n) + "（" + Object.keys(ts.map[n].rooms).length + " 间房 / " + ts.map[n].kids + " 人）";
       }).join("、") +
-      '<div class="bar" style="margin-top:10px"><button class="btn primary sm2" id="acBulkT">给这些生活老师一键建号</button></div>' +
-      '<p class="hint" style="margin:8px 0 0">生活老师用手机登记报到，只能改自己名下孩子的状态。</p></div>';
+      (canAssign ? '<div class="bar" style="margin-top:10px"><button class="btn primary sm2" id="acBulkT">给这些生活老师一键建号</button></div>' +
+        '<p class="hint" style="margin:8px 0 0">生活老师用手机登记报到，只能改自己名下孩子的状态。</p>'
+        : '<p class="hint" style="margin:8px 0 0">需要「分配权限」的账号（超级管理员）处理。</p>') + '</div>';
   }
 
   if(!accs.length){
@@ -5402,8 +5410,8 @@ async function renderAccounts(){
       (a.active === false ? '<span class="tag bad">停用</span>' : '<span class="tag ok">正常</span>') +
       (a.pwd_set ? "" : ' <span class="tag warn">未设密码</span>') +
       "</td><td>" + esc(fmtTime(a.last_login)) + "</td><td>" +
-      '<button class="lk" data-act="edit" data-id="' + esc(a.id) + '">改权限</button>' +
-      '<button class="lk" data-act="pwd" data-id="' + esc(a.id) + '">重置密码</button>' +
+      '<button class="lk" data-act="edit" data-id="' + esc(a.id) + '">' + (canAssign ? "改权限" : "看权限") + '</button>' +
+      ((a.role === "admin" && !canAssign) ? "" : '<button class="lk" data-act="pwd" data-id="' + esc(a.id) + '">重置密码</button>') +
       (a.role === "admin" ? "" :
         '<button class="lk" data-act="toggle" data-id="' + esc(a.id) + '">' + (a.active === false ? "启用" : "停用") + "</button>" +
         '<button class="lk danger" data-act="del" data-id="' + esc(a.id) + '">删除</button>') +
@@ -5459,6 +5467,9 @@ function bindOptions(role, want){
 
 function openAccountForm(acc){
   var isNew = !acc;
+  var canAssign = can("perm.assign");
+  if(isNew && !canAssign) return toast("你的账号没有「分配权限」功能点，不能新建账号", "bad");
+  var ro = !isNew && !canAssign;   /* 迭代 65：没有「分配权限」只能查看，不能改角色 / 功能点 */
   var ls = leaderStat();
   var role = acc ? acc.role : "leader";
   var bind = acc ? (acc.bind_key || "") : (role === "teacher" ? "" : (ls.order[0] || ""));
@@ -5481,19 +5492,25 @@ function openAccountForm(acc){
     (isNew ? '<input id="fInit" value="' + DEF_INIT_PWD + '">' : '<input id="fInit" value="" disabled placeholder="重置密码请用行内按钮">') +
     "</label>";
   body += '<div class="fld" id="fPermWrap"><span>功能点（队长默认勾「本队查房」+「撤销登记」；取消「撤销登记」队长手机上就没有撤销按钮；生活老师不用勾）</span>' +
-    permGrid(acc ? (ACCT.perms[acc.id] || []) : (role === "teacher" ? [] : (role === "leader" ? ["check.own", "record.undo"] : ["check.own"])), role === "admin") + "</div>";
+    permGrid(acc ? (ACCT.perms[acc.id] || []) : (role === "teacher" ? [] : (role === "leader" ? ["check.own", "record.undo"] : ["check.own"])), role === "admin", ro) + "</div>";
   body += '<p class="err" id="mErr"></p>';
 
   modal({
-    title: isNew ? "新建账号" : "改权限 · " + acc.name,
-    sub: isNew ? "建好后把「登录名 + 初始密码」发给本人，不用发链接。" : "改完立即生效，本人不用重新登录。",
+    title: isNew ? "新建账号" : (ro ? "看权限 · " + acc.name : "改权限 · " + acc.name),
+    sub: isNew ? "建好后把「登录名 + 初始密码」发给本人，不用发链接。"
+      : (ro ? "你的账号没有「分配权限」功能点，只能查看，不能修改。" : "改完立即生效，本人不用重新登录。"),
     body: body,
-    okText: isNew ? "创建" : "保存",
+    okText: ro ? "关闭" : (isNew ? "创建" : "保存"),
     onOk: function(btn){
+      if(ro) return modalClose();
       if(isNew) createAccount(btn);
       else saveAccount(btn, acc);
     }
   });
+  if(ro){
+    ["fName", "fRole", "fBind", "fInit"].forEach(function(id){ var e = $(id); if(e) e.disabled = true; });
+    if($("mCancel")) $("mCancel").style.display = "none";
+  }
 
   // 角色切换：手机端（队长 / 生活老师）才显示绑定，绑定名单也跟着换
   // 注意：打开弹窗时也要跑一次做显隐，但不能把已绑定的队长/老师冲掉（否则保存权限时会把人绑错队）
@@ -5538,6 +5555,7 @@ function openAccountForm(acc){
 }
 
 async function createAccount(btn){
+  if(!can("perm.assign")) return modalErr("你的账号没有「分配权限」功能点，不能建号");
   var id = ($("fId").value || "").trim().replace(/\s/g, "");
   var name = ($("fName").value || "").trim() || id;
   var role = $("fRole").value;
@@ -5574,6 +5592,7 @@ async function createAccount(btn){
 }
 
 async function saveAccount(btn, acc){
+  if(!can("perm.assign")) return modalErr("你的账号没有「分配权限」功能点，不能修改权限");
   var name = ($("fName").value || "").trim() || acc.name;
   var role = ($("fRole") && $("fRole").value) || acc.role;
   var phone = (role === "leader" || role === "teacher");
@@ -5600,6 +5619,7 @@ async function saveAccount(btn, acc){
 /* ---------- 重置密码 ---------- */
 function openResetPwd(acc){
   if(!acc) return;
+  if(acc.role === "admin" && !can("perm.assign")) return toast("超级管理员账号只有超级管理员能重置密码", "bad");
   modal({
     title: "重置密码 · " + acc.name,
     sub: "重置后告诉他新密码，他登录时会要求自己改掉。密码只有他本人能设，管理员看不到。",
@@ -5662,6 +5682,7 @@ async function delAccount(acc){
    自动把角色改成 leader、绑定本人，并补上队长默认权限（本队查房 + 撤销登记）。
    只升级、不降级；admin 不动；停用账号不动。返回本次升级的姓名数组。 */
 async function syncLeaderRolesFromRoster(who){
+  if(auth.me && !can("perm.assign")) return [];   /* 迭代 65：没有分配权限不自动升角色 / 补权限 */
   var leaders = [];
   (DB.members || []).forEach(function(m){
     var n = String(m.leader_name || "").trim();
@@ -5696,6 +5717,7 @@ async function syncLeaderRolesFromRoster(who){
   return done;
 }
 async function fixLeaderRolesUI(){
+  if(!can("perm.assign")) return toast("你的账号没有「分配权限」功能点", "bad");
   var btn = $("acFixRoles");
   if(btn){ btn.disabled = true; btn.textContent = "正在改…"; }
   try{
@@ -5708,6 +5730,7 @@ async function fixLeaderRolesUI(){
 
 /* ---------- 一键给队长建号 ---------- */
 async function bulkCreateLeaders(){
+  if(!can("perm.assign")) return toast("你的账号没有「分配权限」功能点", "bad");
   var ls = leaderStat();
   var covered = {};
   ACCT.list.forEach(function(a){ if(a.bind_key) covered[a.bind_key] = 1; if(a.role === "leader") covered[a.name] = 1; });
@@ -5738,6 +5761,7 @@ async function bulkCreateLeaders(){
 
 /* ---------- 一键给生活老师建号 ---------- */
 async function bulkCreateTeachers(){
+  if(!can("perm.assign")) return toast("你的账号没有「分配权限」功能点", "bad");
   var ts = teacherStat();
   var covered = {};
   ACCT.list.forEach(function(a){

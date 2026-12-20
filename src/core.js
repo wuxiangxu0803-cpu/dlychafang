@@ -18,6 +18,7 @@ var PERMS = [
   ["room.assign",    "房间与分房", "查看房态、调整孩子房间"],
   ["transfer.manage","登记换房",   "记录换房并同步名单"],
   ["account.manage", "账号与权限", "建账号、分配功能点"],
+  ["perm.assign",    "分配权限",   "给账号勾选 / 修改功能点、改角色；不勾只能查看，不能分配权限"],
   ["export.data",    "导出表格",   "导出查房台账（五个维度，不含工资）"],
   ["board.view",     "全营进度",   "只读查看查房进度"],
   ["record.clear",   "清空重来",   "删除某一天的查房记录 / 删掉误报的房间问题"],
@@ -48,7 +49,7 @@ var VIEW_TAB = "fy_view_tab";
 /* 往期存档只读时，这些功能点一律不给 —— 数据一条不删，只是不能再改 */
 var RO_BLOCK = {
   "roster.import": 1, "room.assign": 1, "transfer.manage": 1,
-  "account.manage": 1, "record.clear": 1, "record.edit": 1, "record.del": 1, "record.undo": 1, "check.own": 1, "arrive.manage": 1,
+  "account.manage": 1, "perm.assign": 1, "record.clear": 1, "record.edit": 1, "record.del": 1, "record.undo": 1, "check.own": 1, "arrive.manage": 1,
   "leave.clear": 1, "status.manage": 1, "live.manage": 1, "status.clear": 1, "member.edit": 1
 };
 /* 迭代 62：staff / staffMap 缓存 fy_staff（生活老师电话的最终兜底，见 tqAttr teacher_phone） */
