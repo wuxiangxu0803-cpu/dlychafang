@@ -16,13 +16,35 @@ function modal(cfg){
   var m = $("modal");
   if(!m) return;
   m.innerHTML = '<div class="mbox' + (cfg.wide ? " wide" : "") + '">' +
+    '<button type="button" class="mx" id="mClose" aria-label="关闭" title="关闭">×</button>' +
     '<h3>' + esc(cfg.title || "") + "</h3>" +
     (cfg.sub ? '<p class="msub">' + cfg.sub + "</p>" : "") +
     '<div class="mbody">' + (cfg.body || "") + "</div>" +
     '<div class="mfoot"><button class="btn" id="mCancel">取消</button>' +
     '<button class="btn primary" id="mOk">' + esc(cfg.okText || "确定") + "</button></div></div>";
   m.classList.remove("hidden");
-  m.onclick = function(e){ if(e.target === m) modalClose(); };
+  /* 迭代 68：修「新建账号弹窗闪退」——
+     以前只判 click 的 e.target===遮罩：在输入框里按下鼠标拖选文字、滑到遮罩上松开，
+     浏览器把 click 派发到共同祖先 #modal，弹窗就被当成「点了遮罩」直接关掉。
+     现在必须「按下也在遮罩空白处」才关；表单里改过内容后点遮罩也不再关（只能点 × / 取消），
+     右侧滚动条区域不算遮罩。 */
+  m._bdDown = false;
+  m._dirty = false;
+  function onBdDown(e){
+    m._bdDown = (e.target === m) && e.clientX < m.clientWidth - 18;
+  }
+  m.onpointerdown = onBdDown;
+  m.onmousedown = onBdDown;
+  m.oninput = function(){ m._dirty = true; };
+  m.onchange = function(){ m._dirty = true; };
+  m.onclick = function(e){
+    if(e.target !== m) return;
+    var ok = m._bdDown; m._bdDown = false;
+    if(!ok || m._dirty) return;
+    if(e.clientX >= m.clientWidth - 18) return;
+    modalClose();
+  };
+  if($("mClose")) $("mClose").onclick = modalClose;
   if($("mCancel")) $("mCancel").onclick = modalClose;
   if($("mOk")) $("mOk").onclick = function(){
     if(cfg.onOk) cfg.onOk($("mOk"));
