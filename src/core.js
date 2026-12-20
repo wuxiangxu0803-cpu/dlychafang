@@ -466,6 +466,32 @@ function roomByKey(key){
   }catch(e){}
   return null;
 }
+/* 房间的生活老师姓名（迭代 72）：先取房间表 fy_rooms；房间表没有记录 / 没填老师（如还没分房）时
+   按房内孩子的生活老师兜底；一房多位老师（走读组、混挂）去重后按「 / 」列出 */
+function roomTeacherOf(key, kids){
+  var k = String(key == null ? "" : key).trim();
+  var t = "";
+  try{
+    var r = (DB && DB.roomMap && DB.roomMap[k]) || null;
+    if(!r && k && k.indexOf("|") < 0) r = roomByKey(k);
+    t = String((r && r.teacher_name) || "").trim();
+  }catch(e){}
+  if(t) return t;
+  var ks = kids || (typeof membersOfRoom === "function" ? membersOfRoom(k) : []);
+  var list = [];
+  (ks || []).forEach(function(m){
+    var n = String((m && m.teacher_name) || "").trim();
+    if(n && list.indexOf(n) < 0) list.push(n);
+  });
+  return list.join(" / ");
+}
+/* 多位老师（走读组等）显示成「张悦 等 3 位」，完整名单放 title；单个老师原样返回 */
+function roomTeacherBrief(t){
+  var s = String(t || "");
+  if(s.indexOf(" / ") < 0) return s;
+  var a = s.split(" / ");
+  return a[0] + " 等 " + a.length + " 位";
+}
 /* 查房口径：所有孩子都要查，不住宿的按「不住宿」这一组算；函数名保留，调用处不用改 */
 function stayMembers(list){ return (list || []).slice(); }
 

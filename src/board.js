@@ -344,8 +344,11 @@ async function renderProgress(skipLoad){
           g.rooms.map(function(rm){
             var no = rm.no;
             var pIss = issuesOfRoom(rm.key, PROG.prevIssues);
-            return '<div class="room click" data-drill-room="' + esc(rm.key) + '"><div class="rh"><b>' + esc(roomDisplay(no, rm.house)) + "</b><span>" +
-              rm.kids.length + " 人</span></div>" +
+            var tch = roomTeacherOf(rm.key, rm.kids), tbrief = roomTeacherBrief(tch);
+            return '<div class="room click" data-drill-room="' + esc(rm.key) + '"><div class="rh"><b>' + esc(roomDisplay(no, rm.house)) + "</b>" +
+              '<span class="cnt rtch' + (tch ? "" : " none") + '"' + (tch && tbrief !== tch ? ' title="生活老师 ' + esc(tch) + '"' : "") + '>' +
+                esc(tch ? "生活老师 " + tbrief : (isNoStayRoom(no) ? "走读 · 不占房间" : "生活老师 未指定")) + "</span>" +
+              "<span>" + rm.kids.length + " 人</span></div>" +
               (pIss.length ? '<div class="warnline">昨晚报过房间问题</div>' : "") +
               rm.kids.map(function(m){
                 var pv = PROG.prev[m.id];
@@ -848,9 +851,11 @@ function drillLeader(name){
         });
         var iss = issuesOfRoom(rm.key, PROG.issues);
         var pIss = issuesOfRoom(rm.key, PROG.prevIssues);
+        var tch = roomTeacherOf(rm.key, ks), tbrief = roomTeacherBrief(tch);
         return '<div class="room click" data-drill-room="' + esc(rm.key) + '">' +
           '<div class="rh"><b>' + esc(roomDisplay(no, rm.house)) + "</b>" +
-            '<span class="cnt">' + esc(isNoStayRoom(no) ? "走读 · 不占房间" : (r.teacher_name || "未指定老师")) + "</span>" +
+            '<span class="cnt rtch' + (tch ? "" : " none") + '"' + (tch && tbrief !== tch ? ' title="生活老师 ' + esc(tch) + '"' : "") + '>' +
+              esc(tch ? "生活老师 " + tbrief : (isNoStayRoom(no) ? "走读 · 不占房间" : "生活老师 未指定")) + "</span>" +
             '<span class="cnt">' + d + "/" + ks.length + "</span></div>" +
           (iss.length ? '<div class="warnline">房间问题 ' + iss.length + " 条</div>" : "") +
           (!iss.length && pIss.length ? '<div class="warnline">昨晚报过房间问题</div>' : "") +
@@ -880,11 +885,12 @@ function drillRoom(key){
   });
 
   var houseTxt = houseNorm(r.house) || houseNorm(p.house) || "";
+  var tch = roomTeacherOf(key, ks), tbrief = roomTeacherBrief(tch);
   var html = dBack() +
     '<div class="hd"><div><h2>' + (isNS ? esc(NOSTAY) : esc(roomDisplay(no, houseTxt))) + "</h2><p>" +
-    (isNS ? "走读 · 不占真实房间，当作一组照常查房" :
+    (isNS ? "走读 · 不占真实房间，当作一组照常查房" + (tch ? " · 生活老师 " + esc(tch) : "") :
       esc(houseTxt) + (r.floor ? " · " + r.floor + "F" : "") +
-      " · 生活老师 " + esc(r.teacher_name || "未指定")) +
+      " · 生活老师 " + esc(tbrief || "未指定")) +
     " · 队长 " + esc(leaders.length ? leaders.join(" / ") : "未指定") +
     "</p></div></div>" +
     '<div class="dstat">' + dStat(ks.length, isNS ? "本组人数" : "本房人数") + dStat(done, "已查") +

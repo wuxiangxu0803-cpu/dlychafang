@@ -399,9 +399,12 @@ function renderLeader(){
     r.kids.forEach(function(k){ var c = LD.checks[k.id]; if(c){ done++; if(stBad(c.status)) bad++; } });
     var iss = isNS ? [] : (LD.issues[r.key] || []);
     var pIss = isNS ? [] : (LD.prevIssues[r.key] || []);
+    var tch = roomTeacherOf(r.key, r.kids), tbrief = roomTeacherBrief(tch);
     html += '<div class="lroom">' +
       '<div class="lrh"><b>' + esc(roomKeyLabel(r.key)) + "</b>" +
         '<span class="sub">' + (isNS ? "走读 · 不占房间" : (esc(r.house || "") + " " + (r.floor ? r.floor + "F" : "")).trim()) + "</span>" +
+        '<span class="lrtch' + (tch ? "" : " none") + '"' + (tch && tbrief !== tch ? ' title="生活老师 ' + esc(tch) + '"' : "") + '>' +
+          esc(tch ? "生活老师 " + tbrief : "生活老师 未指定") + "</span>" +
         '<span class="sub" style="margin-left:auto">' + done + "/" + r.kids.length + "</span>" +
         (iss.length ? ' <span class="tag warn tap" data-roomiss="' + esc(r.key) + '" data-isscope="today">房间问题 ' + iss.length + " ›</span>" : "") +
         (pIss.length ? ' <span class="tag b tap" data-roomiss="' + esc(r.key) + '" data-isscope="prev">昨有房间问题 ›</span>' : "") +
