@@ -2,7 +2,7 @@
 
 > 一套给冬令营现场用的查房工具：4 位队长用手机逐房登记，生活老师用手机登记报到，后台实时看全营进度、异常、换房与导出。
 > 本文档集是这套系统的**唯一权威说明**，记录它为什么长成现在这样、代码怎么组织、哪些东西可以复用、以及每一轮迭代踩过什么坑。
-> 当前基线：**2026-12-20 晚上（迭代 72 已上线：页面 956,947 字节 md5 `ea279d01…`，`server.py` 17,413 字节不变；队长端查房房间头 + 后台查房进度房间卡 / 钻取页头显示生活老师姓名（`roomTeacherOf` 房间表优先、孩子老师兜底，多位简写「首位 等 N 位」）；27-3 为 125 人（报名表，`fy_rooms` 0 行、29 位生活老师 `fy_staff.phone` 全有）；账号 37 / 权限 37 / 老师档案 33 / 期 2 / 开关 5）**（迭代 72：队长端查房房间头 `.lrtch` + 后台查房进度「还没查的」/ 按队长钻取 / 房间详情页头显示生活老师姓名（`core.js` `roomTeacherOf / roomTeacherBrief`，房间表没有记录时按 `fy_members.teacher_name` 兜底）；此前迭代 71：后台来程 / 报到 / 返程 / 离营四页右上角加「导出 Excel」（`expQuickXlsx` + `expArrivals` + `lvExpPack`，跟随页面权限）；此前迭代 70：导师类 4 页权限化（第 25–28 个权限点，共 28 个，`xtt` 补 4 项）；此前迭代 69：营员名单搜索姓名优先；此前迭代 68：`modal()` 遮罩安全关闭 + 「×」；此前迭代 67：`mentor.lookup` 权限化；此前迭代 66：报到处导师查询 + 输入法保护；此前迭代 65：`perm.assign` + `xtt / 111222`；迭代 64：后台统计卡点开 7 列名单；迭代 63：四板块 KQ 查询 + 老师端姓名放大 + 导入只补只改 + 清空 27-3 / 重置密码；迭代 62：生活老师联系方式三级兜底）
+> 当前基线：**2026-12-20 晚上（迭代 73 已上线：页面 958,213 字节 md5 `ed8417ad…`，`server.py` 17,413 字节不变；队长端查房「不住宿」按生活老师自动拆成几组（标题「不住宿（老师）」，每组显示单个生活老师，整组一键只记该老师组）；队长端查房房间头 + 后台查房进度房间卡 / 钻取页头显示生活老师姓名（`roomTeacherOf` 房间表优先、孩子老师兜底）；27-3 为 125 人（报名表，`fy_rooms` 0 行、29 位生活老师 `fy_staff.phone` 全有）；账号 37 / 权限 37 / 老师档案 33 / 期 2 / 开关 5）**（迭代 73：`leader.js` 队长端查房走读组改走 `nsRoomKey(m.teacher_name)` 按老师拆组、新增 `ldRoomTitle`「不住宿（老师）」、`markRoom` 整组一键按老师组隔离、`ldRosterSig` 加 `teacher_name`；此前迭代 72：队长端查房房间头 `.lrtch` + 后台查房进度「还没查的」/ 按队长钻取 / 房间详情页头显示生活老师姓名（`core.js` `roomTeacherOf / roomTeacherBrief`，房间表没有记录时按 `fy_members.teacher_name` 兜底）；此前迭代 71：后台来程 / 报到 / 返程 / 离营四页右上角加「导出 Excel」；此前迭代 70：导师类 4 页权限化（第 25–28 个权限点，共 28 个）；此前迭代 69：营员名单搜索姓名优先；此前迭代 68：`modal()` 遮罩安全关闭 + 「×」；此前迭代 67：`mentor.lookup` 权限化；此前迭代 66：报到处导师查询 + 输入法保护；此前迭代 65：`perm.assign` + `xtt / 111222`；迭代 64：后台统计卡点开 7 列名单；迭代 63：四板块 KQ 查询 + 老师端姓名放大 + 导入只补只改 + 清空 27-3 / 重置密码；迭代 62：生活老师联系方式三级兜底）
 
 ---
 
@@ -11,12 +11,12 @@
 | 项目 | 内容 |
 |---|---|
 | 业务 | 100 名营员 / 32 间房 / 16 位生活老师 / 4 位队长，一期 5–6 晚 |
-| 形态 | 单页 H5，**一个自包含 HTML 文件**（约 935 KB / 956,947 字节（迭代 72 线上），零外部请求），PC 后台 + 手机队长端 + 手机生活老师端在同一文件里按角色分流 |
+| 形态 | 单页 H5，**一个自包含 HTML 文件**（约 937 KB / 958,213 字节（迭代 73 线上），零外部请求），PC 后台 + 手机队长端 + 手机生活老师端在同一文件里按角色分流 |
 | 后端 | **自托管**：阿里云轻量服务器 + nginx（HTTP 80 / 32221）+ Python/SQLite 兼容数据服务（`server/server.py`），前端仍按原 `.cloud/database/rest` 接口访问（迭代 34 迁入） |
 | 登录 | 姓名 + 密码，PBKDF2-SHA256（10 万次）；HTTP 非安全上下文下用纯 JS 回退实现，结果一致；首次登录强制改密 |
 | 数据 | SQLite 19 张在用表（业务 15 + 配置 4），业务表都带 `period_id`，一期一份数据（`fy_statuses` / `fy_status_notes` / `fy_room_kinds` 是全局配置除外；`fy_switches` 按期存开关、刷新时间与导师查询可见字段 `tq_fields`）；`fy_members.extra` 存宽表同步来的扩展列（JSON）；`fy_departures` 存返程方式与离营时间；`fy_pickups` 存来程登记（每个孩子一条 `plan_*`）；`fy_wages` 存每人每天白天/夜间工资（**按月**：`month=YYYY-MM` + `day`）；`fy_staff` 存人员联系方式补充（系统抓不到电话的人手填后记住） |
-| 代码 | `src/` 13 个文件（10 个业务模块 + 外壳 + 样式 + 构建脚本）共约 12,441 行；`python src/build.py` 打成 `index.html`（迭代 72 线上 956,947 字节，md5 `ea279d01…`） |
-| 线上 | **http://dly.wanlonghuaxue.com/**（80，主；A 记录待改到 `47.92.205.226`）· http://47.92.205.226/（80，IP 直连已通）· http://47.92.205.226:32221/（备，需控制台放行 32221）· 仅 HTTP，不开 443；线上页面为迭代 72 版 956,947 字节（md5 `ea279d01…`），`server.py` 17,413 字节（md5 `d40ae38e…`） |
+| 代码 | `src/` 13 个文件（10 个业务模块 + 外壳 + 样式 + 构建脚本）共约 12,464 行；`python src/build.py` 打成 `index.html`（迭代 73 线上 958,213 字节，md5 `ed8417ad…`） |
+| 线上 | **http://dly.wanlonghuaxue.com/**（80，主；A 记录待改到 `47.92.205.226`）· http://47.92.205.226/（80，IP 直连已通）· http://47.92.205.226:32221/（备，需控制台放行 32221）· 仅 HTTP，不开 443；线上页面为迭代 73 版 958,213 字节（md5 `ed8417ad…`），`server.py` 17,413 字节（md5 `d40ae38e…`） |
 | 服务器 | 新轻量应用服务器 `b6919dc298b54a8dabc371e70d632f45`（IP `47.92.205.226`，2C1G/30G，到期 2027-01-17）；旧机 `b6959749…`（`39.98.73.25`）因阿里云活动风控已锁定停用 |
 
 ## 2. 文档地图
@@ -28,7 +28,7 @@
 | [01-业务架构.md](01-业务架构.md) | 这个系统替谁解决什么问题？角色怎么分工？一期从开到结有哪些流程和规则？后台菜单怎么分组？系统边界与部署形态？ | 所有人，尤其产品/运营 |
 | [02-数据模型.md](02-数据模型.md) | 数据存在哪 19 张表里？谁是事实、谁是快照？为什么换房不会丢记录？报到为什么单独一张表？开关和刷新时间为什么同表？ | 后端/数据/接手开发 |
 | [03-代码工程.md](03-代码工程.md) | 工程拓扑与分层？为什么不用框架？构建、测试、发布怎么做？加一个功能、加一个手机端角色、加一个可配置项要改哪几个文件？ | 接手开发 |
-| [04-抽象与复用.md](04-抽象与复用.md) | 这套东西哪些部分可以搬到下一个项目？44 个可复用模式各自的契约和代价（含派生枚举变体、兼容层迁移、可配链式轮询、分组导航、能力回退、无 SSH 远程部署、临时资源注入、字段白名单、宽表安全增量同步、不可撤回的一次性确认、人员×日期成本矩阵、按月成本台账 + 表级导出权限、状态机守卫 + 清空旁路、统计卡可点下钻 + 独立权限点授权、按权限清除已填状态（草稿可删、事实只补）、按权限编辑档案（全字段宽表 + 弹窗表单 + 房间联动 + 差异审计）） | 架构/技术负责人 |
+| [04-抽象与复用.md](04-抽象与复用.md) | 这套东西哪些部分可以搬到下一个项目？45 个可复用模式各自的契约和代价（含派生枚举变体、兼容层迁移、可配链式轮询、分组导航、能力回退、无 SSH 远程部署、临时资源注入、字段白名单、宽表安全增量同步、不可撤回的一次性确认、人员×日期成本矩阵、按月成本台账 + 表级导出权限、状态机守卫 + 清空旁路、统计卡可点下钻 + 独立权限点授权、按权限清除已填状态（草稿可删、事实只补）、按权限编辑档案（全字段宽表 + 弹窗表单 + 房间联动 + 差异审计）） | 架构/技术负责人 |
 | [05-迭代沉淀.md](05-迭代沉淀.md) | 每一轮需求是怎么落地的？踩了哪些坑？为什么做了这些取舍？ | 所有人，尤其下次改需求前 |
 | [06-运维与交接.md](06-运维与交接.md) | 服务器在哪、怎么发版、怎么回滚、开营前查什么、出故障怎么定位？ | 运维/值班/接手人 |
 | [README_自托管部署.md](../README_自托管部署.md) | 上线后的地址、服务器目录结构、日常操作命令速查 | 当班管理员 |
@@ -67,8 +67,8 @@ cd "E:/wordbuddy产物/2026-12-16-13-14-24/chafang" && python src/build.py
 导出表          6 张（①营员每天状态 / ②房间问题 / ③每晚明细 / ④异常汇总 / ⑤换房记录 需 `export.data`；⑥工资 需 `wage.export`，按月导出，导出页可选月份）
 数据服务        systemd chafang-api（127.0.0.1:8787）→ SQLite /opt/chafang/data/chafang.db；server.py 17,413 字节 md5 d40ae38e…（迭代 48 起未变）
 访问地址        http://dly.wanlonghuaxue.com/（80）· http://47.92.205.226/（80）· http://47.92.205.226:32221/（备）
-线上产物        956,947 字节 md5 ea279d012907282944f16b4ac344f19e（迭代 72，12/20 20:41 上线；server.py 无改动）
-备份            www/index.html.bak-r71 / chafang.db.bak-20261220-before-r72（迭代 72 前）；www/index.html.bak-r70 / chafang.db.bak-20261220-before-r71（迭代 71 前）；www/index.html.bak-r69 / chafang.db.bak-20261220-before-r70（迭代 70 前）；www/index.html.bak-r68 / chafang.db.bak-20261220-before-r69（迭代 69 前）；www/index.html.bak-r67 / chafang.db.bak-20261220-before-r68（迭代 68 前）；www/index.html.bak-r66 / chafang.db.bak-20261220-before-r67（迭代 67 前）；www/index.html.bak-r65 / chafang.db.bak-20261220-before-r66（迭代 66 前）；www/index.html.bak-r64 / chafang.db.bak-20261220-before-r65（迭代 65 前）；www/index.html.bak-r63（迭代 64 前）；chafang.db.bak-20261220-before-r63 / www/index.html.bak-r62（迭代 63 前，含清空 27-3 + 重置密码前整库）；before-r62 / bak-r61（迭代 62 前）；before-r61 / bak-r60（迭代 61 前）；before-r60 / bak-r59（迭代 60 前）；before-r59 / bak-r58（迭代 59 前）；before-r58 / bak-r57（迭代 58 前）；before-r57 / bak-r56（迭代 57 前）；before-r56 / bak-r55（迭代 56 前）；before-r55 / bak-r54（迭代 55 前）；before-r54 / bak-r53（迭代 54 前）；before-r53 / bak-r52（迭代 53 前）；before-r52 / bak-r51；before-r51 / bak-r50；before-r50 / bak-r49；before-r49 / bak-r48；before-r48 / bak-r47 / server.py.bak-r47；before-r47 / bak-r46；before-r46 / bak-r45；before-r44 / before-r42 / before-extra / before-okfill-1216 / before-backfill-1216 / before-col；/opt/chafang/deploy/migrate_r53_roomkey.py；本机 backup_cloud_20261216/
+线上产物        958,213 字节 md5 ed8417ad39b3be9d09ab7ab44d44b749（迭代 73，12/20 21:48 上线；server.py 无改动）
+备份            www/index.html.bak-r72 / chafang.db.bak-20261220-before-r73（迭代 73 前）；www/index.html.bak-r71 / chafang.db.bak-20261220-before-r72（迭代 72 前）；www/index.html.bak-r70 / chafang.db.bak-20261220-before-r71（迭代 71 前）；www/index.html.bak-r69 / chafang.db.bak-20261220-before-r70（迭代 70 前）；www/index.html.bak-r68 / chafang.db.bak-20261220-before-r69（迭代 69 前）；www/index.html.bak-r67 / chafang.db.bak-20261220-before-r68（迭代 68 前）；www/index.html.bak-r66 / chafang.db.bak-20261220-before-r67（迭代 67 前）；www/index.html.bak-r65 / chafang.db.bak-20261220-before-r66（迭代 66 前）；www/index.html.bak-r64 / chafang.db.bak-20261220-before-r65（迭代 65 前）；www/index.html.bak-r63（迭代 64 前）；chafang.db.bak-20261220-before-r63 / www/index.html.bak-r62（迭代 63 前，含清空 27-3 + 重置密码前整库）；before-r62 / bak-r61（迭代 62 前）；before-r61 / bak-r60（迭代 61 前）；before-r60 / bak-r59（迭代 60 前）；before-r59 / bak-r58（迭代 59 前）；before-r58 / bak-r57（迭代 58 前）；before-r57 / bak-r56（迭代 57 前）；before-r56 / bak-r55（迭代 56 前）；before-r55 / bak-r54（迭代 55 前）；before-r54 / bak-r53（迭代 54 前）；before-r53 / bak-r52（迭代 53 前）；before-r52 / bak-r51；before-r51 / bak-r50；before-r50 / bak-r49；before-r49 / bak-r48；before-r48 / bak-r47 / server.py.bak-r47；before-r47 / bak-r46；before-r46 / bak-r45；before-r44 / before-r42 / before-extra / before-okfill-1216 / before-backfill-1216 / before-col；/opt/chafang/deploy/migrate_r53_roomkey.py；本机 backup_cloud_20261216/
 ```
 
 ## 5. 改动纪律
