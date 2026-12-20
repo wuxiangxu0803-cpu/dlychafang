@@ -884,6 +884,28 @@ tr.grp:hover td{background:#F1F5FD}
   .kqin{font-size:16px}
   .kqres{max-width:none}
 }
+/* ---------- 迭代 66：报到处导师查询（mlbar / mlres） ---------- */
+.mlbar{margin:0 0 12px}
+.mlres{margin-top:2px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;max-width:820px;box-shadow:0 8px 24px rgba(15,23,42,.08)}
+.mlhead{padding:8px 14px;font-size:12px;color:var(--faint);background:#FAFBFD;border-bottom:1px solid var(--line2)}
+.mlrow{display:flex;align-items:center;gap:10px 22px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line2)}
+.mlrow:last-child{border-bottom:0}
+.mlwho{flex:1 1 190px;min-width:150px}
+.mlwho b{display:block;font-size:16px;font-weight:600;color:var(--ink);line-height:1.35}
+.mlwho span{font-size:12px;color:var(--sub)}
+.mlt,.mlp{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.mlt em,.mlp em{font-style:normal;font-size:12px;color:var(--faint)}
+.mlt b{font-size:15px;font-weight:600;color:var(--ink)}
+.mlp a{font-size:18px;font-weight:700;color:var(--brand);text-decoration:none;letter-spacing:.3px}
+.mlp a:hover{text-decoration:underline}
+.mlp .lk{font-size:12px;margin-left:2px}
+.mlnone{font-size:13px;color:var(--sub)}
+.mlmsg{padding:14px;font-size:13px;color:var(--sub)}
+@media(max-width:640px){
+  .mlres{max-width:none}
+  .mlrow{gap:8px 16px;padding:11px 12px}
+  .mlp a{font-size:17px}
+}
 
 </style>
 </head>
@@ -2696,6 +2718,7 @@ var NAV = [
   { g: "room", t: "房间类", items: [
     { k: "rooms",    t: "房间与分房", perm: "room.assign" },
     { k: "members",  t: "营员名单",   perm: null },
+    { k: "mentor_lookup", t: "报到处导师查询", perm: null },
     { k: "progress", t: "查房进度",   perm: "board.view" },
     { k: "transfer", t: "换房",       perm: "transfer.manage" }
   ] },
@@ -2999,7 +3022,7 @@ function renderTab(){
   }
   var fn = {
     overview: viewOverview, arrivals: viewArrivals, periods: viewPeriods, import: viewImport,
-    rooms: viewRooms, members: viewMembers,
+    rooms: viewRooms, members: viewMembers, mentor_lookup: viewMentorLookup,
     progress: viewProgress, transfer: viewTransfer, accounts: viewAccounts, statuses: viewStatuses,
     switches: viewSwitches, export: viewExport, audit: viewAudit,
     mentor_rooms: viewMentorRooms, mentor_leave: viewLeaveAdmin, mentor_return: viewReturnAdmin,
@@ -3010,6 +3033,7 @@ function renderTab(){
   if(curTab === "import") wireImport();
   if(curTab === "mentor_rooms") wireMentorRooms();
   if(curTab === "members") wireMembers();
+  if(curTab === "mentor_lookup") wireMentorLookup();
   if(curTab === "arrivals") wireArrivals();
   if(curTab === "transfer") wireTransfer();
   if(curTab === "export") wireExport();
@@ -4044,8 +4068,7 @@ function memHay(m){
   Object.keys(ex).forEach(function(k){ a.push(ex[k]); });
   return a.join(" ").toLowerCase();
 }
-function viewMembers(){
-  if(!DB.ready) return '<div class="empty"><b>正在读取</b>稍等一下</div>';
+function memListHtml(){
   var cols = memColsAll();
   var canEdit = memCanEdit();
   var q = String(memQuery || "").trim().toLowerCase();
@@ -4056,11 +4079,7 @@ function viewMembers(){
     for(var i = 0; i < words.length; i++) if(h.indexOf(words[i]) < 0) return false;
     return true;
   });
-  var html = '<div class="hd"><div><h2>营员名单</h2><p>共 ' + DB.members.length + " 人 · 显示上传的全部信息（" + cols.length + " 项）" +
-    (canEdit ? " · 最右侧固定显示「修改」" : "") + "</p></div></div>" +
-    '<div class="bar" style="margin:0 0 12px"><input id="memQ" placeholder="搜姓名 / 房号 / 队长 / 编号 / 电话 / 备注…" value="' + esc(memQuery) +
-    '" style="height:38px;padding:0 12px;border:1px solid var(--line);border-radius:10px;width:320px;max-width:100%"></div>' +
-    '<p class="hint" style="margin:0 0 8px">表格在框内上下滚动；按住底部横向滚动条左右拖动（或 Shift + 鼠标滚轮）可看全部字段' +
+  return '<p class="hint" style="margin:0 0 8px">表格在框内上下滚动；按住底部横向滚动条左右拖动（或 Shift + 鼠标滚轮）可看全部字段' +
     (canEdit ? '，最右侧「修改」按钮固定显示' : "；修改名单信息需要「修改营员名单」权限，找管理员在「账号与权限」里勾选") + "</p>" +
     '<div class="tblwrap memwrap"><table class="memtb"><thead><tr>' +
     cols.map(function(c){
@@ -4079,15 +4098,35 @@ function viewMembers(){
     "</tbody></table></div>" +
     (list.length ? '<p class="hint">显示 ' + list.length + " 人" +
       (canEdit ? "" : " · 修改名单信息需要「修改营员名单」权限，找管理员在「账号与权限」里勾选") + "</p>" : "");
-  return html;
+}
+function viewMembers(){
+  if(!DB.ready) return '<div class="empty"><b>正在读取</b>稍等一下</div>';
+  var cols = memColsAll();
+  var canEdit = memCanEdit();
+  return '<div class="hd"><div><h2>营员名单</h2><p>共 ' + DB.members.length + " 人 · 显示上传的全部信息（" + cols.length + " 项）" +
+    (canEdit ? " · 最右侧固定显示「修改」" : "") + "</p></div></div>" +
+    '<div class="bar" style="margin:0 0 12px"><input id="memQ" type="search" placeholder="搜姓名 / 房号 / 队长 / 编号 / 电话 / 备注…" value="' + esc(memQuery) +
+    '" style="height:38px;padding:0 12px;border:1px solid var(--line);border-radius:10px;width:320px;max-width:100%"></div>' +
+    '<div id="memList">' + memListHtml() + "</div>";
 }
 function wireMembers(){
   var q = $("memQ");
   if(q){
-    var t = null;
-    q.oninput = function(){
+    /* 迭代 66：修中文输入法被打断 —— 迭代 56 起每敲一下 220ms 后整页 renderTab()，输入框被重建、拼音组合被取消，
+       所以只能打出单个字母、敲不完整个拼音。现在：输入法拼写期间（composition）不筛选，上屏后再查；
+       查询只局部更新 #memList（输入框不动），光标和拼音都不受影响 */
+    var t = null, composing = false;
+    function apply(){
+      memQuery = q.value.trim();
+      var box = $("memList");
+      if(box) box.innerHTML = memListHtml();
+    }
+    q.addEventListener("compositionstart", function(){ composing = true; clearTimeout(t); });
+    q.addEventListener("compositionend", function(){ composing = false; clearTimeout(t); t = setTimeout(apply, 120); });
+    q.oninput = function(e){
+      if(composing || (e && e.isComposing)) return;
       clearTimeout(t);
-      t = setTimeout(function(){ memQuery = q.value.trim(); renderTab(); var n = $("memQ"); if(n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 220);
+      t = setTimeout(apply, 200);
     };
   }
   var box = $("aMain");
@@ -4375,6 +4414,107 @@ function fmtTime(s){
     if(isNaN(d.getTime())) return String(s).slice(0, 16).replace("T", " ");
     return (d.getMonth() + 1) + "-" + d.getDate() + " " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
   }catch(e){ return "—"; }
+}
+
+/* ================= 报到处导师查询（迭代 66） =================
+   报到处用：输入孩子姓名（可只输其中几个字、自动忽略空格），立刻看到孩子的生活老师是谁、电话是多少。
+   电话沿用 tqAttr(m,"teacher_phone") 三级兜底：本房间行 → 同老师名下房间 → fy_staff 老师档案（纯走读老师也有）。
+   输入法保护与营员名单同一套：拼写期间不查，上屏后再查；只刷新结果区，输入框不重建。 */
+var ML = { q: "" };
+function mlTeacherOf(m){
+  var tn = String((m && m.teacher_name) || "").trim();
+  if(tn) return tn;
+  var r = roomByKey(roomKeyOf(m));
+  return r ? String(r.teacher_name || "").trim() : "";
+}
+function mlPhoneOf(m){
+  try{ return String(tqAttr(m, "teacher_phone") || "").trim(); }catch(e){ return ""; }
+}
+function mlResHtml(){
+  var raw = String(ML.q || "").trim();
+  var kw = raw.replace(/[\s\u3000]/g, "").toLowerCase();
+  if(!kw) return "";
+  if(!DB.ready) return '<div class="mlmsg">正在读取名单…</div>';
+  var kids = DB.members || [], hit = [];
+  for(var i = 0; i < kids.length; i++){
+    var m = kids[i];
+    var nm = String(m.name || "").replace(/[\s\u3000]/g, "").toLowerCase();
+    if(nm.indexOf(kw) >= 0) hit.push(m);
+  }
+  if(!hit.length) return '<div class="mlmsg">没有找到姓名包含「' + esc(raw) + '」的孩子</div>';
+  var total = hit.length;
+  if(hit.length > 30) hit = hit.slice(0, 30);
+  var html = '<div class="mlhead">找到 ' + total + ' 个孩子' + (total > 30 ? "（只显示前 30 个，输入更全的姓名更准）" : "") + '</div>';
+  hit.forEach(function(m){
+    var tn = mlTeacherOf(m), phone = mlPhoneOf(m);
+    var tel = phone.replace(/[^\d+\-]/g, "");
+    html += '<div class="mlrow">' +
+      '<div class="mlwho"><b>' + esc(m.name) + '</b><span>' + esc(roomDisplay(m.room_no, m.house)) +
+        (m.leader_name ? ' · 队长 ' + esc(m.leader_name) : '') + '</span></div>' +
+      '<div class="mlt"><em>生活老师</em><b>' + esc(tn || "未登记") + '</b></div>' +
+      '<div class="mlp"><em>电话</em>' +
+        (phone ? '<a href="tel:' + esc(tel) + '">' + esc(phone) + '</a><button type="button" class="lk" data-mlcopy="' + esc(phone) + '">复制</button>'
+               : '<span class="mlnone">未登记电话</span>') +
+      '</div></div>';
+  });
+  return html;
+}
+function mlCopy(txt){
+  function ok(){ toast("已复制电话 " + txt, "ok"); }
+  function fallback(){
+    try{
+      var ta = document.createElement("textarea");
+      ta.value = txt; ta.style.position = "fixed"; ta.style.left = "-9999px"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      var done = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if(done) ok(); else toast("复制失败，请手动选中电话复制", "bad");
+    }catch(e){ toast("复制失败，请手动选中电话复制", "bad"); }
+  }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    try{ navigator.clipboard.writeText(txt).then(ok, fallback); return; }catch(e){}
+  }
+  fallback();
+}
+function viewMentorLookup(){
+  if(!DB.ready) return '<div class="empty"><b>正在读取名单</b>稍等一下</div>';
+  var q = ML.q || "";
+  return '<div class="hd"><div><h2>报到处导师查询</h2><p>输入孩子姓名，查他的生活老师是谁、电话是多少 · 本期共 ' + DB.members.length + ' 人</p></div></div>' +
+    '<div class="mlbar"><div class="kqinwrap"><span class="kqico" aria-hidden="true">查</span>' +
+    '<input class="kqin" id="mlQ" type="search" inputmode="search" value="' + esc(q) +
+      '" placeholder="输入孩子姓名（可只输其中几个字）" autocomplete="off" aria-label="输入孩子姓名查生活老师与电话">' +
+    '</div></div>' +
+    '<div class="mlres' + (q ? "" : " hidden") + '" id="mlRes">' + (q ? mlResHtml() : "") + '</div>' +
+    '<p class="hint" style="margin:10px 0 0">只读查询，不会改动任何数据。电话取「房间生活老师联系方式」；走读孩子按生活老师从房间 / 老师档案里取。</p>';
+}
+function wireMentorLookup(){
+  var q = $("mlQ");
+  if(!q) return;
+  var t = null, composing = false;
+  function apply(){
+    ML.q = q.value;
+    var res = $("mlRes");
+    if(!res) return;
+    if(!String(ML.q || "").trim()){ res.className = "mlres hidden"; res.innerHTML = ""; return; }
+    res.className = "mlres";
+    res.innerHTML = mlResHtml();
+  }
+  q.addEventListener("compositionstart", function(){ composing = true; clearTimeout(t); });
+  q.addEventListener("compositionend", function(){ composing = false; clearTimeout(t); t = setTimeout(apply, 100); });
+  q.oninput = function(e){
+    if(composing || (e && e.isComposing)) return;
+    clearTimeout(t);
+    t = setTimeout(apply, 160);
+  };
+  var res = $("mlRes");
+  if(res) res.onclick = function(e){
+    var x = e.target;
+    while(x && x !== res && !(x.getAttribute && x.getAttribute("data-mlcopy"))) x = x.parentNode;
+    if(!x || x === res) return;
+    var txt = x.getAttribute("data-mlcopy") || "";
+    if(txt) mlCopy(txt);
+  };
+  setTimeout(function(){ try{ q.focus(); }catch(e){} }, 30);
 }
 
 /* ================= 导师房间查询（生活老师只读） ================= */
@@ -12015,14 +12155,27 @@ function kqAfterRender(){
 function kqWire(){
   if(typeof document === "undefined" || document.__kqBound) return;
   document.__kqBound = 1;
-  document.addEventListener("input", function(e){
-    var t = e.target;
-    if(!t || !t.getAttribute || !t.getAttribute("data-kqinput")) return;
+  var comp = null;   /* 迭代 66：输入法拼写中的输入框（拼写期间不查，等上屏后再查） */
+  function kqSync(t){
     var scope = t.getAttribute("data-kqinput") || "admin";
     KQ.q[scope] = t.value;
     KQ.focus[scope] = true;   /* 正在输入 = 有焦点；轮询重绘后自动恢复焦点，不打断打字 */
     KQ.err = false; KQ.done = (typeof LV !== "undefined" && LV.pickReady && LV.depReady);
     kqRefresh();
+  }
+  document.addEventListener("compositionstart", function(e){
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute("data-kqinput")) comp = t;
+  });
+  document.addEventListener("compositionend", function(e){
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute("data-kqinput")){ comp = null; kqSync(t); }
+  });
+  document.addEventListener("input", function(e){
+    var t = e.target;
+    if(!t || !t.getAttribute || !t.getAttribute("data-kqinput")) return;
+    if(t === comp || e.isComposing) return;
+    kqSync(t);
   });
   document.addEventListener("focusin", function(e){
     var t = e.target;

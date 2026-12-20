@@ -1601,14 +1601,27 @@ function kqAfterRender(){
 function kqWire(){
   if(typeof document === "undefined" || document.__kqBound) return;
   document.__kqBound = 1;
-  document.addEventListener("input", function(e){
-    var t = e.target;
-    if(!t || !t.getAttribute || !t.getAttribute("data-kqinput")) return;
+  var comp = null;   /* 迭代 66：输入法拼写中的输入框（拼写期间不查，等上屏后再查） */
+  function kqSync(t){
     var scope = t.getAttribute("data-kqinput") || "admin";
     KQ.q[scope] = t.value;
     KQ.focus[scope] = true;   /* 正在输入 = 有焦点；轮询重绘后自动恢复焦点，不打断打字 */
     KQ.err = false; KQ.done = (typeof LV !== "undefined" && LV.pickReady && LV.depReady);
     kqRefresh();
+  }
+  document.addEventListener("compositionstart", function(e){
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute("data-kqinput")) comp = t;
+  });
+  document.addEventListener("compositionend", function(e){
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute("data-kqinput")){ comp = null; kqSync(t); }
+  });
+  document.addEventListener("input", function(e){
+    var t = e.target;
+    if(!t || !t.getAttribute || !t.getAttribute("data-kqinput")) return;
+    if(t === comp || e.isComposing) return;
+    kqSync(t);
   });
   document.addEventListener("focusin", function(e){
     var t = e.target;
