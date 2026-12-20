@@ -12,10 +12,10 @@ var PROG = { day: "", checks: {}, issues: [], prev: {}, prevIssues: [], prevDay:
 /* 后台端刷新间隔：读「开关控制」里的后台端设置（秒），默认 60 秒 */
 function progLiveMs(){ return refreshSec("rt_admin") * 1000; }
 
-/* 名单签名：换房会改房号和归属，后台开着也要跟着变 */
+/* 名单签名：换房 / 换生活老师会改归属，后台开着也要跟着变（迭代 74：加 teacher_name，不住宿按老师拆组） */
 function rosterSigOf(list){
   return (list || []).length + "|" + (list || []).map(function(m){
-    return m.id + ":" + roomKeyOf(m) + ":" + (m.leader_name || "");
+    return m.id + ":" + progRoomKeyOf(m) + ":" + (m.teacher_name || "") + ":" + (m.leader_name || "");
   }).join(",");
 }
 async function progRoster(){
@@ -250,7 +250,7 @@ async function renderProgress(skipLoad){
         dd = dShift(dd, -1);
       }
       chain.reverse();
-      html += '<tr class="drow" data-drill-room="' + esc(roomKeyOf(x.m)) + '">' +
+      html += '<tr class="drow" data-drill-room="' + esc(progRoomKeyOf(x.m)) + '">' +
         '<td><span class="tag ' + (x.n >= 3 ? "bad" : "warn") + '">连 ' + x.n + " 天</span></td>" +
         "<td>" + esc(roomDisplay(x.m.room_no, x.m.house)) + "</td>" +
         "<td><b>" + esc(x.m.name) + "</b></td>" +
@@ -291,7 +291,7 @@ async function renderProgress(skipLoad){
     bad.forEach(function(x){
       var no = String(x.m.room_no || "未分房");
       var mid = String(x.m.id);
-      html += '<tr class="drow" data-drill-room="' + esc(roomKeyOf(x.m)) + '"><td>' + esc(roomDisplay(x.m.room_no, x.m.house || (x.c && x.c.house) || "")) + "</td><td>" + esc(x.m.name) + "</td><td>" +
+      html += '<tr class="drow" data-drill-room="' + esc(progRoomKeyOf(x.m)) + '"><td>' + esc(roomDisplay(x.m.room_no, x.m.house || (x.c && x.c.house) || "")) + "</td><td>" + esc(x.m.name) + "</td><td>" +
         esc(x.m.gender || "—") + "</td><td>" +
         (x.m.age != null && x.m.age !== "" ? esc(String(x.m.age)) + " 岁" : "—") + '</td><td><span class="tag ' + (stBad(x.c.status) ? (stTone(x.c.status) === "danger" ? "bad" : "warn") : "ok") + '">' +
         esc(lstatName(x.c.status)) + "</span></td><td class='wrap'>" + esc(x.c.note || "—") + "</td><td>" +
@@ -324,30 +324,33 @@ async function renderProgress(skipLoad){
   }
 
   // 还没查（迭代 53：房间键 = 楼阁 + 房号，同号不同楼阁不再并成一张卡；按楼阁分组、组内房号数值排序）
+  // 迭代 74：不住宿按生活老师拆组（键「不住宿#老师」），不再把几位老师的走读孩子并成一张卡
   if(un.length){
     var byRoom = {}, order = [];
     un.forEach(function(m){
-      var k = roomKeyOf(m), p = roomKeyParts(k);
+      var k = progRoomKeyOf(m), p = roomKeyParts(k), ns = isNsRoomKey(k);
       if(!byRoom[k]){
-        byRoom[k] = { key: k, no: p.no, house: roomHouseLabel(p.no, p.house), kids: [] };
+        byRoom[k] = { key: k, no: ns ? NOSTAY : p.no, house: roomHouseLabel(ns ? NOSTAY : p.no, p.house), kids: [],
+          teacher: ns ? progNsTeacher(k) : "" };
         order.push(k);
       }
       byRoom[k].kids.push(m);
     });
     var roomGroups = groupRoomCards(order.map(function(k){ return byRoom[k]; }));
     html += '<div class="card" style="margin-top:12px"><h3>还没查的 ' + un.length + ' 人</h3>' +
-      '<p class="sub">按楼阁分组，组内按房号从小到大 · 点房间看明细</p>' +
+      '<p class="sub">按楼阁分组，组内按房号从小到大 · 不住宿按生活老师分组 · 点房间看明细</p>' +
       roomGroups.map(function(g){
         var gN = g.rooms.reduce(function(n, r){ return n + r.kids.length; }, 0);
-        return '<div class="house"><h4>' + esc(g.house) + '<span class="cnt">' + g.rooms.length + " 间 · " + gN + " 人</span></h4>" +
+        return '<div class="house"><h4>' + esc(g.house) + '<span class="cnt">' + g.rooms.length +
+          (g.house === NOSTAY ? " 组 · " : " 间 · ") + gN + " 人</span></h4>" +
           '<div class="rooms">' +
           g.rooms.map(function(rm){
-            var no = rm.no;
-            var pIss = issuesOfRoom(rm.key, PROG.prevIssues);
-            var tch = roomTeacherOf(rm.key, rm.kids), tbrief = roomTeacherBrief(tch);
-            return '<div class="room click" data-drill-room="' + esc(rm.key) + '"><div class="rh"><b>' + esc(roomDisplay(no, rm.house)) + "</b>" +
+            var isNS = isNsRoomKey(rm.key);
+            var pIss = isNS ? [] : issuesOfRoom(rm.key, PROG.prevIssues);
+            var tch = progRoomTeacher(rm), tbrief = isNS ? tch : roomTeacherBrief(tch);
+            return '<div class="room click" data-drill-room="' + esc(rm.key) + '"><div class="rh"><b>' + esc(progRoomTitle(rm)) + "</b>" +
               '<span class="cnt rtch' + (tch ? "" : " none") + '"' + (tch && tbrief !== tch ? ' title="生活老师 ' + esc(tch) + '"' : "") + '>' +
-                esc(tch ? "生活老师 " + tbrief : (isNoStayRoom(no) ? "走读 · 不占房间" : "生活老师 未指定")) + "</span>" +
+                esc(tch ? "生活老师 " + tbrief : (isNoStayRoom(rm.no) ? "走读 · 不占房间" : "生活老师 未指定")) + "</span>" +
               "<span>" + rm.kids.length + " 人</span></div>" +
               (pIss.length ? '<div class="warnline">昨晚报过房间问题</div>' : "") +
               rm.kids.map(function(m){
@@ -707,7 +710,32 @@ function roomHouseLabel(no, house){
   }
   return (h && h !== NOSTAY) ? h : "未标楼阁";
 }
-/* 查房进度页房间卡片统一分组：先按楼阁固定顺序，同楼阁内按房号数值排（101 < 803 < 1001） */
+/* 迭代 74：后台查房进度里的房间键——不住宿（走读）按生活老师拆组，键「不住宿#老师」
+   （与队长端查房 / 报到 / 离营分组同口径，nsRoomKey / isNsRoomKey 在 arrivals_view.js） */
+function progRoomKeyOf(m){
+  var ns = isNoStay(m) || isNoStayRoom(String((m && m.room_no) || ""));
+  return ns ? nsRoomKey(m && m.teacher_name) : roomKeyOf(m);
+}
+function progNsTeacher(key){
+  var k = String(key || "");
+  if(!isNsRoomKey(k)) return "";
+  return k.slice((NOSTAY + "#").length).trim() || "未分配";
+}
+/* 房间卡标题：普通房「楼阁 房号」；不住宿按老师拆组后叫「不住宿（老师）」 */
+function progRoomTitle(rm){
+  if(!rm) return "";
+  if(isNsRoomKey(rm.key)) return NOSTAY + "（" + (rm.teacher || progNsTeacher(rm.key) || "未分配") + "）";
+  if(isNoStayRoom(rm.no)) return NOSTAY;
+  return roomDisplay(rm.no, rm.house);
+}
+/* 房间卡上的生活老师：不住宿组就是该组老师；普通房沿用统一取数（房间表优先、孩子老师兜底） */
+function progRoomTeacher(rm){
+  if(!rm) return "";
+  if(isNsRoomKey(rm.key)) return rm.teacher || progNsTeacher(rm.key) || "未分配";
+  return roomTeacherOf(rm.key, rm.kids);
+}
+/* 查房进度页房间卡片统一分组：先按楼阁固定顺序，同楼阁内按房号数值排（101 < 803 < 1001）；
+   不住宿各组排最后，组内按生活老师姓名排 */
 function groupRoomCards(list){
   var arr = (list || []).slice();
   arr.sort(function(a, b){
@@ -717,6 +745,13 @@ function groupRoomCards(list){
       var rb = hb === NOSTAY ? 9999 : (hb === "未标楼阁" ? 9998 : houseRank(hb));
       if(ra !== rb) return ra - rb;
       return cmpHouse(ha, hb);
+    }
+    if(ha === NOSTAY){
+      var ta = String(a.teacher || ""), tb = String(b.teacher || "");
+      if(ta !== tb){
+        try{ var rt = ta.localeCompare(tb, "zh-Hans-CN"); if(rt) return rt; }catch(e){}
+        return ta < tb ? -1 : 1;
+      }
     }
     return roomNoCmp(a.no, b.no);
   });
@@ -728,10 +763,18 @@ function groupRoomCards(list){
   });
   return groups;
 }
-/* 某个房间（键）里的孩子：键 = 楼阁 + 房号，同房号不同楼阁各算各的 */
+/* 某个房间（键）里的孩子：键 = 楼阁 + 房号，同房号不同楼阁各算各的；
+   迭代 74：键「不住宿#老师」= 该老师名下的走读孩子 */
 function boardKids(key){
   var k = String(key == null ? "" : key).trim();
   if(!k) return [];
+  if(isNsRoomKey(k)){
+    var tn = progNsTeacher(k);
+    return DB.members.filter(function(m){
+      return (isNoStay(m) || isNoStayRoom(String(m.room_no || ""))) &&
+        ((String(m.teacher_name || "").trim() || "未分配") === tn);
+    });
+  }
   if(k === NOSTAY || k === "未分房" || k.indexOf("|") >= 0) return DB.members.filter(function(m){ return roomKeyOf(m) === k; });
   /* 兼容老调用（只传房号）：按房号匹配 */
   return DB.members.filter(function(m){ return String(m.room_no || "未分房") === k; });
@@ -815,11 +858,17 @@ function drillLeader(name){
   var kids = DB.members.filter(function(m){ return (m.leader_name || "（未指定队长）") === name; });
   var order = [], map = {};
   kids.forEach(function(m){
-    var k = roomKeyOf(m), p = roomKeyParts(k);
-    if(!map[k]){ map[k] = { key: k, no: p.no, house: roomHouseLabel(p.no, p.house), kids: [] }; order.push(k); }
+    var k = progRoomKeyOf(m), p = roomKeyParts(k), ns = isNsRoomKey(k);
+    if(!map[k]){
+      map[k] = { key: k, no: ns ? NOSTAY : p.no, house: roomHouseLabel(ns ? NOSTAY : p.no, p.house), kids: [],
+        teacher: ns ? progNsTeacher(k) : "" };
+      order.push(k);
+    }
     map[k].kids.push(m);
   });
   var roomGroups = groupRoomCards(order.map(function(k){ return map[k]; }));
+  var nRooms = order.filter(function(k){ return !isNsRoomKey(k); }).length;
+  var nNs = order.length - nRooms;
 
   var done = 0, bad = 0, pbad = 0, hot = 0;
   kids.forEach(function(m){
@@ -831,7 +880,7 @@ function drillLeader(name){
 
   var html = dBack() +
     '<div class="hd"><div><h2>' + esc(name) + "</h2><p>" + esc(PERIOD.label) + " · " + esc(PROG.day) +
-    " · 负责 " + order.length + " 个房间 / " + kids.length + " 人</p></div></div>" +
+    " · 负责 " + nRooms + " 个房间" + (nNs ? " + " + nNs + " 个走读组" : "") + " / " + kids.length + " 人</p></div></div>" +
     '<div class="dstat">' + dStat(kids.length, "应查") + dStat(done, "已查") +
     dStat(kids.length - done, "还没查") + dStat(bad, "当晚异常", bad > 0) +
     dStat(pbad, "昨晚有状况", pbad > 0) + dStat(hot, "连续2天+", hot > 0) + "</div>";
@@ -839,23 +888,24 @@ function drillLeader(name){
   if(!kids.length) return html + '<div class="card"><p class="tag">这位队长名下没有孩子</p></div>';
 
   html += roomGroups.map(function(g){
-    return '<div class="house"><h4>' + esc(g.house) + '<span class="cnt">' + g.rooms.length + " 间</span></h4>" +
+    return '<div class="house"><h4>' + esc(g.house) + '<span class="cnt">' + g.rooms.length +
+      (g.house === NOSTAY ? " 组" : " 间") + "</span></h4>" +
       '<div class="rooms wide">' + g.rooms.map(function(rm){
-        var no = rm.no;
-        var r = boardRoom(rm.key) || {};
+        var isNS = isNsRoomKey(rm.key);
+        var r = isNS ? {} : (boardRoom(rm.key) || {});
         var ks = rm.kids, d = 0, b = 0, p = 0;
         ks.forEach(function(m){
           var c = PROG.checks[m.id];
           if(c){ d++; if(stBad(c.status)) b++; }
           if(isBadCheck(PROG.prev[m.id])) p++;
         });
-        var iss = issuesOfRoom(rm.key, PROG.issues);
-        var pIss = issuesOfRoom(rm.key, PROG.prevIssues);
-        var tch = roomTeacherOf(rm.key, ks), tbrief = roomTeacherBrief(tch);
+        var iss = isNS ? [] : issuesOfRoom(rm.key, PROG.issues);
+        var pIss = isNS ? [] : issuesOfRoom(rm.key, PROG.prevIssues);
+        var tch = progRoomTeacher(rm), tbrief = isNS ? tch : roomTeacherBrief(tch);
         return '<div class="room click" data-drill-room="' + esc(rm.key) + '">' +
-          '<div class="rh"><b>' + esc(roomDisplay(no, rm.house)) + "</b>" +
+          '<div class="rh"><b>' + esc(progRoomTitle(rm)) + "</b>" +
             '<span class="cnt rtch' + (tch ? "" : " none") + '"' + (tch && tbrief !== tch ? ' title="生活老师 ' + esc(tch) + '"' : "") + '>' +
-              esc(tch ? "生活老师 " + tbrief : (isNoStayRoom(no) ? "走读 · 不占房间" : "生活老师 未指定")) + "</span>" +
+              esc(tch ? "生活老师 " + tbrief : (isNS || isNoStayRoom(rm.no) ? "走读 · 不占房间" : "生活老师 未指定")) + "</span>" +
             '<span class="cnt">' + d + "/" + ks.length + "</span></div>" +
           (iss.length ? '<div class="warnline">房间问题 ' + iss.length + " 条</div>" : "") +
           (!iss.length && pIss.length ? '<div class="warnline">昨晚报过房间问题</div>' : "") +
@@ -865,12 +915,13 @@ function drillLeader(name){
   return html;
 }
 
-/* ---------- 某个房间：孩子 + 房间问题（key = 楼阁|房号 或 不住宿/未分房） ---------- */
+/* ---------- 某个房间：孩子 + 房间问题（key = 楼阁|房号 或 不住宿 / 不住宿#老师 / 未分房） ---------- */
 function drillRoom(key){
   var p = roomKeyParts(key);
   var no = p.no;
-  var isNS = isNoStayRoom(no);
-  var r = boardRoom(key) || {};
+  var isNS = isNoStayRoom(no) || isNsRoomKey(key);
+  var nsT = isNsRoomKey(key) ? progNsTeacher(key) : "";
+  var r = isNsRoomKey(key) ? {} : (boardRoom(key) || {});
   var ks = boardKids(key);
   var leaders = boardLeaders(key);
   var iss = isNS ? [] : issuesOfRoom(key, PROG.issues);
@@ -887,8 +938,8 @@ function drillRoom(key){
   var houseTxt = houseNorm(r.house) || houseNorm(p.house) || "";
   var tch = roomTeacherOf(key, ks), tbrief = roomTeacherBrief(tch);
   var html = dBack() +
-    '<div class="hd"><div><h2>' + (isNS ? esc(NOSTAY) : esc(roomDisplay(no, houseTxt))) + "</h2><p>" +
-    (isNS ? "走读 · 不占真实房间，当作一组照常查房" + (tch ? " · 生活老师 " + esc(tch) : "") :
+    '<div class="hd"><div><h2>' + (isNS ? esc(nsT ? NOSTAY + "（" + nsT + "）" : NOSTAY) : esc(roomDisplay(no, houseTxt))) + "</h2><p>" +
+    (isNS ? (nsT ? "走读 · 不占真实房间，按生活老师分组照常查房" : "走读 · 不占真实房间，当作一组照常查房" + (tch ? " · 生活老师 " + esc(tch) : "")) :
       esc(houseTxt) + (r.floor ? " · " + r.floor + "F" : "") +
       " · 生活老师 " + esc(tbrief || "未指定")) +
     " · 队长 " + esc(leaders.length ? leaders.join(" / ") : "未指定") +
