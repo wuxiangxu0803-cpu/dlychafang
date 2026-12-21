@@ -99,6 +99,7 @@ var NAV = [
   { g: "room", t: "房间类", items: [
     { k: "rooms",    t: "房间与分房", perm: "room.assign" },
     { k: "members",  t: "营员名单",   perm: null },
+    { k: "kidsearch", t: "营员查询",  perm: "kid.search" },
     { k: "mentor_lookup", t: "报到处导师查询", perm: "mentor.lookup" },
     { k: "progress", t: "查房进度",   perm: "board.view" },
     { k: "transfer", t: "换房",       perm: "transfer.manage" }
@@ -427,7 +428,7 @@ function renderTab(){
   }
   var fn = {
     overview: viewOverview, arrivals: viewArrivals, periods: viewPeriods, import: viewImport,
-    rooms: viewRooms, members: viewMembers, mentor_lookup: viewMentorLookup,
+    rooms: viewRooms, members: viewMembers, mentor_lookup: viewMentorLookup, kidsearch: viewKidSearch,
     progress: viewProgress, transfer: viewTransfer, accounts: viewAccounts, statuses: viewStatuses,
     switches: viewSwitches, export: viewExport, audit: viewAudit,
     mentor_rooms: viewMentorRooms, mentor_leave: viewLeaveAdmin, mentor_return: viewReturnAdmin,
@@ -1901,6 +1902,14 @@ function mlCopy(txt){
     try{ navigator.clipboard.writeText(txt).then(ok, fallback); return; }catch(e){}
   }
   fallback();
+}
+/* 迭代 79：后台「营员查询」——复用队长端「查询」页同一套组件（ksPageHtml / ksResHtml），只读 */
+function viewKidSearch(){
+  if(!can("kid.search")) return '<div class="empty"><b>没有「营员查询」权限</b>需要超级管理员在「账号与权限」里给你勾上「营员查询」</div>';
+  if(!DB.ready) return '<div class="empty"><b>正在读取名单</b>稍等一下</div>';
+  return '<div class="hd"><div style="flex:1 1 300px;min-width:0"><h2>营员查询</h2>' +
+    '<p>按营员姓名、营员马甲号、教练姓名、生活老师姓名、房间（楼阁 + 房间号）查本期所有营员；任意填一项就能查，支持模糊查找（只打一个字也能查）。只读，不改数据。</p></div></div>' +
+    ksPageHtml("admin");
 }
 function viewMentorLookup(){
   if(!can("mentor.lookup")) return '<div class="empty"><b>没有「报到处导师查询」权限</b>需要超级管理员在「账号与权限」里给你勾上「报到处导师查询」</div>';

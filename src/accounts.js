@@ -4,6 +4,14 @@
 
 var ACCT = { list: [], perms: {}, loading: false, err: "" };
 var DEF_INIT_PWD = "chafang2026";
+/* 迭代 79：队长账号默认权限 = 本队查房 + 撤销登记 + 营员查询（kid.search）。
+   新建 / 改角色 / 名单同步 / 批量建号都走 leaderDefPerms()，别在各处手写数组漏掉新项 */
+var LEAD_DEF_PERMS = ["check.own", "record.undo", "kid.search"];
+function leaderDefPerms(keys){
+  keys = (keys || []).slice();
+  LEAD_DEF_PERMS.forEach(function(k){ if(keys.indexOf(k) < 0) keys.push(k); });
+  return keys;
+}
 
 /* ---------- 弹窗 ---------- */
 function modalClose(){
@@ -334,8 +342,8 @@ function openAccountForm(acc){
   body += '<label class="fld"><span>' + (isNew ? "初始密码（他第一次登录后要自己改）" : "不需要填，改权限不影响密码") + "</span>" +
     (isNew ? '<input id="fInit" value="' + DEF_INIT_PWD + '">' : '<input id="fInit" value="" disabled placeholder="重置密码请用行内按钮">') +
     "</label>";
-  body += '<div class="fld" id="fPermWrap"><span>功能点（队长默认勾「本队查房」+「撤销登记」；取消「撤销登记」队长手机上就没有撤销按钮；生活老师不用勾）</span>' +
-    permGrid(acc ? (ACCT.perms[acc.id] || []) : (role === "teacher" ? [] : (role === "leader" ? ["check.own", "record.undo"] : ["check.own"])), role === "admin", ro) + "</div>";
+  body += '<div class="fld" id="fPermWrap"><span>功能点（队长默认勾「本队查房」+「撤销登记」+「营员查询」；取消「撤销登记」队长手机上就没有撤销按钮；取消「营员查询」队长手机顶部就没有「查询」页签；生活老师不用勾）</span>' +
+    permGrid(acc ? (ACCT.perms[acc.id] || []) : (role === "teacher" ? [] : (role === "leader" ? LEAD_DEF_PERMS.slice() : ["check.own"])), role === "admin", ro) + "</div>";
   body += '<p class="err" id="mErr"></p>';
 
   modal({
@@ -421,7 +429,7 @@ async function createAccount(btn){
       pwd_set: true, must_change: true, active: true, fail_count: 0, bind_key: bind
     }]);
     var keys = readPermGrid();
-    if(role === "leader" && keys.indexOf("check.own") < 0) keys.push("check.own");
+    if(role === "leader") keys = leaderDefPerms(keys);
     if(role === "teacher") keys = [];
     await savePerms(id, keys);
     await audit("account.create", id, null, { role: role, bind: bind, perms: keys });
@@ -441,7 +449,7 @@ async function saveAccount(btn, acc){
   var phone = (role === "leader" || role === "teacher");
   var bind = phone ? ($("fBind") ? $("fBind").value : (acc.bind_key || acc.name)) : null;
   var keys = readPermGrid();
-  if(role === "leader" && keys.indexOf("check.own") < 0) keys.push("check.own");
+  if(role === "leader") keys = leaderDefPerms(keys);
   if(role === "teacher") keys = [];
   btn.disabled = true; btn.textContent = "保存中…";
   try{
@@ -548,7 +556,7 @@ async function syncLeaderRolesFromRoster(who){
       var oldPerms = [];
       try{ oldPerms = (await sel("fy_perms", "account_id", a.id) || []).map(function(r){ return r.perm_key; }); }catch(e){}
       var keys = oldPerms.slice();
-      ["check.own", "record.undo"].forEach(function(k){ if(keys.indexOf(k) < 0) keys.push(k); });
+      LEAD_DEF_PERMS.forEach(function(k){ if(keys.indexOf(k) < 0) keys.push(k); });
       await savePerms(a.id, keys);
       await audit("account.roleSync", a.id,
         { role: a.role, bind: a.bind_key || null, perms: oldPerms },
@@ -592,7 +600,7 @@ async function bulkCreateLeaders(){
         id: n, name: n, role: "leader", salt: salt, hash: h,
         pwd_set: true, must_change: true, active: true, fail_count: 0, bind_key: n
       }], { onConflict: "id" });
-      await savePerms(n, ["check.own", "record.undo"]);
+      await savePerms(n, LEAD_DEF_PERMS.slice());
       done++;
     }catch(e){ fails.push(n + "：" + (e.message || "失败")); }
   }

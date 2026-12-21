@@ -60,11 +60,16 @@ function leaderBoot(){
   if($("ldWho")) $("ldWho").textContent = acc.name || "队长";
   if($("ldSub")) $("ldSub").textContent = " · " + PERIOD.label;
   if($("ldLogout")) $("ldLogout").onclick = logout;
+  /* 迭代 79：「查询」页签只给有 kid.search 权限的账号看（队长账号自动有） */
+  var sb = ($("ldSeg") && $("ldSeg").querySelector) ? $("ldSeg").querySelector('[data-tab="search"]') : null;
+  if(sb) sb.style.display = can("kid.search") ? "" : "none";
   paintLdSeg();
   wireLdSeg();
   LD.ready = true;
 
   if(!LD.kids.length){
+    /* 迭代 79：名下没孩子但能查询的队长，仍然可以用「查询」查全营 */
+    if(LD.tab === "search" && can("kid.search")){ renderLeader(); return; }
     renderLeaderEmpty("名单里没有归你负责的孩子。可能管理员还没把你的账号绑上队，或者这一期名单还没导。");
     return;
   }
@@ -72,13 +77,15 @@ function leaderBoot(){
   startPoll();
 }
 
-/* 顶部六个按钮（迭代 48）：查房 / 来程 / 报到 / 返程 / 离营 / 工资。上次停在哪个，下次进来还是哪个 */
+/* 顶部按钮（迭代 48：查房 / 来程 / 报到 / 返程 / 离营 / 工资；迭代 79：最前面加「查询」）。
+   上次停在哪个，下次进来还是哪个 */
 function ldTabPick(){
   var t = "";
   try{ t = sessionStorage.getItem(LD_TAB_KEY) || ""; }catch(e){}
-  var mh = String(location.hash || "").match(/tab=(check|pickup|arrive|return|leave|wage)/);
+  var mh = String(location.hash || "").match(/tab=(check|search|pickup|arrive|return|leave|wage)/);
   if(mh) t = mh[1];
-  return ["pickup", "arrive", "return", "leave", "wage"].indexOf(t) >= 0 ? t : "check";
+  if(t === "search" && !can("kid.search")) t = "";
+  return ["search", "pickup", "arrive", "return", "leave", "wage"].indexOf(t) >= 0 ? t : "check";
 }
 function paintLdSeg(){
   var seg = $("ldSeg");
@@ -87,7 +94,10 @@ function paintLdSeg(){
     if(b && b.classList) b.classList.toggle("on", b.getAttribute("data-tab") === LD.tab);
   });
   var v = $("vLeader");
-  if(v) v.classList.toggle("lw-mode", LD.tab === "wage");
+  if(v){
+    v.classList.toggle("lw-mode", LD.tab === "wage");
+    v.classList.toggle("ls-mode", LD.tab === "search");
+  }
 }
 function wireLdSeg(){
   var seg = $("ldSeg");
@@ -374,6 +384,11 @@ function ldProgress(){
 function renderLeader(){
   // 第一次进来（或名单还没读到时）先做一次初始化，再画界面
   if(!LD.ready){ leaderBoot(); return; }
+  if(LD.tab === "search"){
+    if(can("kid.search")) return renderLeadSearch();
+    LD.tab = "check";
+    paintLdSeg();
+  }
   if(!LD.rooms.length) return renderLeaderEmpty();
   if(LD.tab === "arrive") return renderLeadArrive();
   if(LD.tab === "pickup") return renderLeadPickup();
@@ -467,6 +482,186 @@ function renderLeader(){
     "同一个孩子重复点会覆盖上一次。</p>";
   boxes.innerHTML = html;
   wireLeaderBody();
+}
+
+/* ============================================================
+   迭代 79：队长端「查询」页签（第一个，在查房前面）+ 后台「营员查询」
+   查本期所有营员（不只本队），五个维度任意填一项就能查：
+     营员姓名 / 营员马甲号 / 教练姓名 / 生活老师姓名 / 房间（楼阁 + 房间号 两格）
+   全部模糊匹配（子串，忽略空格与大小写）；填多项要同时满足；只读，不改数据。
+   权限点 kid.search：队长账号自动有，其他账号由管理员在「账号与权限」里单独勾。
+   输入法安全（P89/P90）：边输边查只重画结果容器，不重建输入框；composition 期间不查。
+   队长端 60 秒轮询重绘时，页面已在屏幕上就只刷新结果，不重建输入框。
+   ============================================================ */
+var KS_FIELDS = ["name", "vest", "coach", "teacher", "house", "room"];
+var KS = { q: {} };
+function ksState(scope){
+  scope = scope || "lead";
+  if(!KS.q[scope]) KS.q[scope] = { name: "", vest: "", coach: "", teacher: "", house: "", room: "" };
+  return KS.q[scope];
+}
+function ksNorm(v){ return String(v == null ? "" : v).replace(/[\s\u3000]+/g, "").toLowerCase(); }
+function ksVal(m, key){
+  if(key === "name") return m.name || "";
+  if(key === "vest") return tqAttr(m, "vest");
+  if(key === "coach") return tqAttr(m, "coach");
+  if(key === "teacher") return m.teacher_name || "";
+  if(key === "house") return m.house || "";
+  if(key === "room") return m.room_no || "";
+  return "";
+}
+function ksHasQuery(q){
+  for(var i = 0; i < KS_FIELDS.length; i++) if(ksNorm(q[KS_FIELDS[i]])) return true;
+  return false;
+}
+function ksMatch(m, q){
+  for(var i = 0; i < KS_FIELDS.length; i++){
+    var k = KS_FIELDS[i], kw = ksNorm(q[k]);
+    if(!kw) continue;
+    if(ksNorm(ksVal(m, k)).indexOf(kw) < 0) return false;
+  }
+  return true;
+}
+function ksKidsAll(){
+  var list = (typeof DB !== "undefined" && DB.members) || [];
+  return list.filter(function(m){ return m && !m.deleted; });
+}
+function ksResHtml(scope){
+  var q = ksState(scope), kids = ksKidsAll();
+  if(!ksHasQuery(q)){
+    return '<div class="ksmsg">本期共 <b>' + kids.length + '</b> 人 · 输入上面任意一项就能查（支持模糊查找：姓名只打一个「张」也会列出所有名字带张的营员；填多项要同时满足）</div>';
+  }
+  var hit = [];
+  for(var i = 0; i < kids.length; i++) if(ksMatch(kids[i], q)) hit.push(kids[i]);
+  if(typeof ldSortKids === "function") hit = ldSortKids(hit);
+  if(!hit.length){
+    return '<div class="ksmsg">没有找到符合条件的孩子 · 试试少填几个条件，或只填其中一项；房间分「楼阁」「房间号」两格，楼阁可以只打一个字（如「飞」）</div>';
+  }
+  var html = '<div class="kshead">找到 <b>' + hit.length + '</b> 人（本期共 ' + kids.length + ' 人）· 只读，不会改动任何数据</div>';
+  hit.forEach(function(m){
+    var rm = roomDisplay(m.room_no, m.house);
+    var roomTxt = (rm && rm !== "—") ? rm : "未分房";
+    var vest = String(tqAttr(m, "vest") || "").trim();
+    var coach = String(tqAttr(m, "coach") || "").trim();
+    var tp = String(tqAttr(m, "teacher_phone") || "").trim();
+    var tel = tp.replace(/[^0-9+]/g, "");
+    var sa = [];
+    if(m.gender) sa.push(String(m.gender));
+    if(m.age != null && m.age !== "") sa.push(m.age + " 岁");
+    html += '<div class="kscard">' +
+      '<div class="ksc-h"><b>' + esc(m.name || "（未填姓名）") + '</b>' +
+        '<span class="ksvest' + (vest ? "" : " none") + '">' + (vest ? "马甲 " + esc(vest) : "马甲未填") + '</span>' +
+        (sa.length ? '<span class="ksmeta">' + esc(sa.join(" · ")) + '</span>' : "") +
+      '</div>' +
+      '<div class="ksc-g">' +
+        '<div class="ksc-i"><em>房间</em><span>' + esc(roomTxt) + '</span></div>' +
+        '<div class="ksc-i"><em>生活老师</em><span>' + (m.teacher_name ? esc(m.teacher_name) : "—") +
+          (tp ? (tel ? ' <a class="kstel" href="tel:' + esc(tel) + '">' + esc(tp) + '</a>' : ' <span class="kstel">' + esc(tp) + '</span>') : "") +
+        '</span></div>' +
+        '<div class="ksc-i"><em>教练</em><span>' + (coach ? esc(coach) : "—") + '</span></div>' +
+        '<div class="ksc-i"><em>队长</em><span>' + (m.leader_name ? esc(m.leader_name) : "—") + '</span></div>' +
+      '</div>' +
+    '</div>';
+  });
+  return html;
+}
+function ksRefresh(scope){
+  if(typeof document === "undefined" || !document.querySelector) return;
+  var res = document.querySelector('[data-ksres="' + (scope || "lead") + '"]');
+  if(!res) return;
+  res.innerHTML = ksResHtml(scope || "lead");
+}
+function ksWire(){
+  if(typeof document === "undefined" || document.__ksBound) return;
+  document.__ksBound = 1;
+  var comp = null;   /* 输入法拼写中的输入框（拼写期间不查，上屏后再查，P89/P90） */
+  function ksSync(t){
+    var scope = t.getAttribute("data-ksscope") || "lead";
+    var k = t.getAttribute("data-ksf");
+    if(!k) return;
+    ksState(scope)[k] = t.value;
+    ksRefresh(scope);
+  }
+  document.addEventListener("compositionstart", function(e){
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute("data-ksf")) comp = t;
+  });
+  document.addEventListener("compositionend", function(e){
+    var t = e.target;
+    if(t && t.getAttribute && t.getAttribute("data-ksf")){ comp = null; ksSync(t); }
+  });
+  document.addEventListener("input", function(e){
+    var t = e.target;
+    if(!t || !t.getAttribute || !t.getAttribute("data-ksf")) return;
+    if(t === comp || (e && e.isComposing)) return;
+    ksSync(t);
+  });
+  document.addEventListener("click", function(e){
+    var t = e.target;
+    while(t && t !== document && !(t.getAttribute && t.getAttribute("data-ksclear"))) t = t.parentNode;
+    if(!t || t === document) return;
+    var scope = t.getAttribute("data-ksclear") || "lead";
+    var st = ksState(scope);
+    KS_FIELDS.forEach(function(k){ st[k] = ""; });
+    var box = document.querySelector('[data-kspage="' + scope + '"]');
+    if(box){
+      var ins = box.querySelectorAll("input[data-ksf]");
+      for(var i = 0; i < ins.length; i++) ins[i].value = "";
+      var first = box.querySelector('input[data-ksf="name"]');
+      if(first){ try{ first.focus(); }catch(e2){} }
+    }
+    ksRefresh(scope);
+  });
+}
+function ksPageHtml(scope){
+  scope = scope || "lead";
+  ksWire();
+  var q = ksState(scope);
+  var houses = [], seen = {};
+  ksKidsAll().forEach(function(m){
+    var h = String(m.house || "").trim();
+    if(h && !seen[h]){ seen[h] = 1; houses.push(h); }
+  });
+  function inp(k, ph, aria){
+    return '<input type="search" data-ksf="' + k + '" data-ksscope="' + esc(scope) + '" value="' + esc(q[k]) +
+      '" placeholder="' + esc(ph) + '" autocomplete="off" aria-label="' + esc(aria || ph) + '">';
+  }
+  var html = '<div class="kspage" data-kspage="' + esc(scope) + '"><div class="ksbar" data-ksscope="' + esc(scope) + '">' +
+    '<div class="ksgrid">' +
+      '<label class="ksf"><span>营员姓名</span>' + inp("name", "如：张 / 张小明", "营员姓名") + '</label>' +
+      '<label class="ksf"><span>营员马甲号</span>' + inp("vest", "如：蓝21 / 21", "营员马甲号") + '</label>' +
+      '<label class="ksf"><span>教练姓名</span>' + inp("coach", "如：杜 / 杜鑫", "教练姓名") + '</label>' +
+      '<label class="ksf"><span>生活老师姓名</span>' + inp("teacher", "如：王 / 王影", "生活老师姓名") + '</label>' +
+      '<div class="ksf ksroom"><span>房间</span><div class="ksroom2">' +
+        '<input type="search" data-ksf="house" data-ksscope="' + esc(scope) + '" value="' + esc(q.house) +
+          '" placeholder="楼阁，如 飞" list="ksHouses" autocomplete="off" aria-label="楼阁">' +
+        '<input type="search" data-ksf="room" data-ksscope="' + esc(scope) + '" value="' + esc(q.room) +
+          '" placeholder="房间号，如 101" autocomplete="off" aria-label="房间号">' +
+      '</div></div>' +
+      '<div class="ksops"><button type="button" class="btn sm" data-ksclear="' + esc(scope) + '">清空条件</button></div>' +
+    '</div>' +
+    (houses.length ? '<datalist id="ksHouses">' + houses.map(function(h){ return '<option value="' + esc(h) + '"></option>'; }).join("") + '</datalist>' : "") +
+    '<p class="kshint">任意填一项就能查；填多项要同时满足；全部支持模糊查找（只打一个字也行）</p>' +
+    '<div class="ksres" data-ksres="' + esc(scope) + '">' + ksResHtml(scope) + '</div>' +
+  '</div></div>';
+  return html;
+}
+/* 队长端「查询」页签（顶部第一个） */
+function renderLeadSearch(){
+  var box = $("ldBody");
+  if(!box) return;
+  var all = ksKidsAll();
+  if($("ldCnt")) $("ldCnt").textContent = "营员查询";
+  if($("ldBar")) $("ldBar").style.width = "0";
+  if($("ldSync")) $("ldSync").textContent = "本期共 " + all.length + " 人 · 只读查询，不会改动任何数据 · 每 " + refreshSec("rt_leader") + " 秒自动刷新";
+  /* 轮询重绘时页面已经在屏幕上：只刷新结果，不重建输入框，打字不被打断 */
+  if(box.querySelector && box.querySelector('[data-kspage="lead"]')){
+    box.onclick = null;
+    ksRefresh("lead");
+    return;
+  }
+  box.onclick = null;
+  box.innerHTML = '<div class="lpad">' + ksPageHtml("lead") + "</div>";
 }
 
 /* ============================================================
