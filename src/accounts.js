@@ -771,7 +771,8 @@ function auditBrief(r){
   }
   if(act === "wage.save") return "保存工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人 × " + (a.days || 0) + " 天 / " + (a.rows || 0) + " 格）";
   if(act === "wage.import") return "导入工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人" +
-    (a.added ? "，新增 " + a.added + " 人" : "") + (a.days ? "，" + a.days + " 天" : "") + (a.file ? "，" + a.file : "") + "）";
+    (a.added ? "，新增 " + a.added + " 人" : "") + (a.days ? "，" + a.days + " 天" : "") +
+    (a.accounts ? "，自动建账号 " + a.accounts + " 个" : "") + (a.file ? "，" + a.file : "") + "）";
   if(act === "transfer.manage" || act === "transfer.create")
     return (b.room || "—") + " → " + (a.room || "—") + " · 老师 " + (b.teacher || "—") + " → " + (a.teacher || "—") +
       " · 队长 " + (a.leaders || "—") + (a.eff ? " · " + md(a.eff) + " 起" : "");
@@ -786,7 +787,8 @@ function auditBrief(r){
     return "把 " + (r.target || "") + " 设为进行中";
   }
   if(act === "account.create")
-    return "建" + (a.role === "leader" ? "队长号" : (a.role === "staff" ? "工作人员号" : "账号")) + (a.bind ? " · 绑 " + a.bind : "");
+    return "建" + (a.role === "leader" ? "队长号" : (a.role === "staff" ? "工作人员号" : "账号")) + (a.bind ? " · 绑 " + a.bind : "") +
+      (a.from === "wage.import" ? "（导入工资表自动建，仅我的工资）" : "");
   if(act === "account.perms") return "权限 " + ((a.perms || []).length) + " 项" + (a.bind ? " · 绑 " + a.bind : "");
   if(act === "account.resetpwd") return "重置为初始密码，下次登录要改";
   if(act === "account.toggle") return a.active ? "启用账号" : "停用账号";

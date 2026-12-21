@@ -1826,7 +1826,9 @@ function wgImportFile(f){
       P.fileName = f.name;
       P.sheetName = wb.SheetNames[0];
       if(P.err){ wgImportErr(f.name, P.err); return; }
-      wgImportPreview(P);
+      wgImportPreview(P).catch(function(e){
+        wgImportErr(f.name, "读取账号名单失败：" + (e && e.message ? e.message : "网络异常"));
+      });
     }catch(e){
       wgImportErr(f.name, "这个文件读不了：" + (e && e.message ? e.message : "格式不支持") + "（建议用 Excel 另存为 .xlsx 再试）");
     }
@@ -1835,13 +1837,48 @@ function wgImportFile(f){
   fr.readAsArrayBuffer(f);
 }
 function wgImpRow(k, v){ return "<tr><th>" + esc(k) + "</th><td>" + v + "</td></tr>"; }
-function wgImportPreview(P){
+/* 迭代 77：导入工资表时，表里不在「账号与权限」的人自动建号
+   - 登录名 = 姓名（和现有生活老师账号一致）；初始密码统一 DEF_INIT_PWD，第一次登录必须改
+   - 角色固定 staff，权限只给「我的工资」（wage.own）：什么功能都没有，只能看自己的工资
+   - 姓名超过 20 字 / 带 / \ ? # & / 登录名已被别人占用 → 不建，预览里提醒手动处理 */
+function wgInitPwd(){
+  return (typeof DEF_INIT_PWD !== "undefined" && DEF_INIT_PWD) ? DEF_INIT_PWD : "chafang2026";
+}
+function wgAcctIdOk(n){
+  n = String(n || "").trim();
+  if(!n || n.length < 1 || n.length > 20) return false;
+  if(/[\/\\?#&]/.test(n)) return false;
+  return true;
+}
+function wgAcctPlan(P, accts){
+  var covered = {}, ids = {};
+  (accts || []).forEach(function(a){
+    /* 姓名 / 绑定名命中算「已有账号」；登录名（id）被占用单独记，姓名和登录名撞了要提示而不是默默当已有 */
+    [a.name, a.bind_key].forEach(function(v){
+      v = String(v || "").trim();
+      if(v) covered[v] = 1;
+    });
+    if(a.id) ids[String(a.id).trim()] = 1;
+  });
+  var need = [], skip = [];
+  P.people.forEach(function(p){
+    if(covered[p.name]) return;
+    if(!wgAcctIdOk(p.name) || ids[p.name]){ skip.push(p.name); return; }
+    need.push(p.name);
+  });
+  return { need: need, skip: skip };
+}
+async function wgImportPreview(P){
   var curYm = lvCurMonth();
   var staff = lvStaffList(), byName = {};
   staff.forEach(function(s){ byName[s.name] = s; });
   var matched = [], added = [];
   P.people.forEach(function(p){ (byName[p.name] ? matched : added).push(p); });
   P.matched = matched; P.added = added;
+  var accts = [];
+  try{ accts = await sel("fy_accounts"); }catch(e){}
+  var ap = wgAcctPlan(P, accts);
+  P.acctPlan = ap;
   var dayN = Object.keys(P.dayMap).length;
   var colTxt = [];
   if(P.cols.name >= 0) colTxt.push("姓名");
@@ -1864,8 +1901,13 @@ function wgImportPreview(P){
     wgImpRow("工资格规则", dayN ? "表里有这一天的列就按表里写（空白 = 清空这一天这格）；表里没有的日期保持系统原值"
       : "表里没有识别到每天的工资列，只导入人员 / 系数 / 联系方式") +
     wgImpRow("联系方式 / 系数", (P.cols.phone >= 0 || P.cols.coef >= 0) ? "表里有值才覆盖，空白保留系统原值" : "表里没有这两列，保持系统原值") +
+    wgImpRow("自动建账号", ap.need.length
+      ? "这 <b>" + ap.need.length + "</b> 人还没有账号，导入后自动建号：" + esc(ap.need.slice(0, 12).join("、")) + (ap.need.length > 12 ? " 等" : "") +
+        "；登录名 = 姓名，初始密码 <b>" + esc(wgInitPwd()) + "</b>（第一次登录要改密码）；只开「我的工资」一项，只能看自己的工资，其他功能都看不到（以后可在「账号与权限」里按需加权限）"
+      : "表里人员都已有账号，不用新建") +
     "</tbody></table></div>";
   var warns = [];
+  if(ap.skip.length) warns.push("这些姓名不能自动建号（登录名被占用 / 含特殊符号 / 超过 20 字）：" + ap.skip.slice(0, 10).join("、") + (ap.skip.length > 10 ? " 等" : "") + "，请到「账号与权限」手动建");
   if(P.badCols.length) warns.push("这些日期列不在当月或重复，已忽略：" + P.badCols.slice(0, 10).join("、") + (P.badCols.length > 10 ? " 等" : ""));
   if(P.badAmt) warns.push("有 " + P.badAmt + " 个金额格不是数字（按空白处理）");
   if(P.dupNames.length) warns.push("表里有重名：" + P.dupNames.slice(0, 8).join("、") + "（后面的行覆盖前面的）");
@@ -1890,6 +1932,8 @@ async function wgImportCommit(P, btn){
   try{
     await lvLoadStaff(true);
     await lvLoadWages(true);
+    var accts = [];
+    try{ accts = await sel("fy_accounts"); }catch(e){}
     var staff = lvStaffList(), byName = {};
     staff.forEach(function(s){ byName[s.name] = s; });
     var map = lvWageMap(ym);
@@ -1926,16 +1970,42 @@ async function wgImportCommit(P, btn){
     });
     await TB("fy_staff").upsert(stRows, { onConflict: "id" });
     if(wageRows.length) await TB("fy_wages").upsert(wageRows, { onConflict: "id" });
+    /* 迭代 77：表里还没有账号的人自动建号（staff + 仅「我的工资」wage.own） */
+    var ap = wgAcctPlan(P, accts), createdAccts = [], acctFails = [];
+    for(var ai = 0; ai < ap.need.length; ai++){
+      var nm = ap.need[ai];
+      try{
+        var salt = rndSalt();
+        var h = await hashPwd(wgInitPwd(), salt);
+        await insertRows("fy_accounts", [{
+          id: nm, name: nm, role: "staff", salt: salt, hash: h,
+          pwd_set: true, must_change: true, active: true, fail_count: 0, bind_key: null
+        }]);
+        try{
+          await savePerms(nm, ["wage.own"]);
+        }catch(pe){
+          /* 权限没写上就回滚账号，避免建出一个什么权限都没有、还能看概览/营员名单的号 */
+          try{ await TB("fy_accounts").delete().eq("id", nm); }catch(e2){}
+          throw pe;
+        }
+        await audit("account.create", nm, null, { role: "staff", bind: null, perms: ["wage.own"], from: "wage.import" });
+        createdAccts.push(nm);
+      }catch(e){ acctFails.push(nm); }
+    }
     LV.wm = ym;
     await lvLoadWages(true);
     await lvLoadStaff(true);
     await audit("wage.import", "工资表 " + ym + " · " + (P.fileName || ""),
       { month: ym, matched: P.matched.length },
       { month: ym, people: P.people.length, added: newCount, matched: P.matched.length,
-        days: dayKeys.length, rows: wageRows.length, ignoredCols: P.ignored.length, file: P.fileName || "" });
+        days: dayKeys.length, rows: wageRows.length, ignoredCols: P.ignored.length, file: P.fileName || "",
+        accounts: createdAccts.length, accountNames: createdAccts, accountFails: acctFails.length });
     modalClose();
     if(curTab === "wages") await renderWageAdmin();
-    toast("已导入 " + ym + " · " + P.people.length + " 人" + (newCount ? "（新增 " + newCount + " 人）" : ""), "ok");
+    var msg = "已导入 " + ym + " · " + P.people.length + " 人" + (newCount ? "（新增 " + newCount + " 人）" : "");
+    if(createdAccts.length) msg += "，自动建账号 " + createdAccts.length + " 个（初始密码 " + wgInitPwd() + "）";
+    if(acctFails.length) msg += "；" + acctFails.length + " 个账号没建成：" + acctFails.join("、");
+    toast(msg, acctFails.length ? "bad" : "ok");
   }catch(e){
     modalErr("导入失败：" + (e && e.message ? e.message : "网络异常"));
     if(btn){ btn.disabled = false; btn.textContent = "确认导入"; }

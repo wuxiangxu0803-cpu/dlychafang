@@ -107,8 +107,23 @@ var NAV = [
 ];
 var curTab = "overview";
 
+/* 迭代 77：只有「我的工资」一项权限的账号（导入工资表自动建的号）
+   什么功能都没有：菜单只留「我的工资」，登录后也直接落到这一页；
+   一旦管理员在「账号与权限」里再给它勾了别的权限，就恢复正常菜单。 */
+function onlyOwnWage(){
+  if(!auth.me || auth.role === "admin") return false;
+  if(!can("wage.own")) return false;
+  var has = {};
+  (auth.perms || []).forEach(function(k){ has[k] = 1; });
+  for(var i = 0; i < PERMS.length; i++){
+    var k = PERMS[i][0];
+    if(k !== "wage.own" && has[k]) return false;
+  }
+  return true;
+}
 /* 菜单权限：perm 可以是单个权限点，也可以是数组（任意一个命中即可） */
 function navOk(t){
+  if(onlyOwnWage()) return t.k === "mywage";
   if(!t.perm) return true;
   if(Array.isArray(t.perm)) return t.perm.some(function(k){ return can(k); });
   return can(t.perm);
@@ -125,6 +140,12 @@ function visibleTabs(){
     }
   });
   return out;
+}
+/* 默认落地页：能看概览就落概览；只有「我的工资」的账号（迭代 77）直接落「我的工资」 */
+function homeTab(){
+  var vis = visibleTabs();
+  for(var i = 0; i < vis.length; i++) if(vis[i].k === "overview") return "overview";
+  return vis.length ? vis[0].k : "overview";
 }
 
 /* 分组展开状态存本地，默认全部展开 */
@@ -152,8 +173,9 @@ function renderNav(){
   NAV.forEach(function(n){
     if(n.items){
       var items = n.items.filter(function(t){ return navOk(t); });
-      /* 有子项但都没权限就整组隐藏；本身是空的组（队长类）保留占位 */
-      if(!items.length && n.items.length) return;
+      /* 有子项但都没权限就整组隐藏；本身是空的组（队长类）保留占位；
+         迭代 77：只有「我的工资」的账号连空组也不显示，左侧只留「管理类 → 我的工资」 */
+      if(!items.length && (n.items.length || onlyOwnWage())) return;
       var open = navIsOpen(n.g);
       var hasOn = items.some(function(t){ return t.k === curTab; });
       h += '<div class="navg' + (open ? " open" : "") + (hasOn ? " has" : "") + '" data-g="' + esc(n.g) + '">' +
@@ -208,7 +230,7 @@ function openGroupForTab(k){
 function renderShell(){
   $("sWho").textContent = auth.me.name;
   $("sRole").textContent = roleLabel();
-  if(!visibleTabs().some(function(t){ return t.k === curTab; })) curTab = "overview";
+  if(!visibleTabs().some(function(t){ return t.k === curTab; })) curTab = homeTab();
   renderNav();
   renderTab();
   /* 切期后要落到指定页（比如新建完直接去导入名单） */
@@ -382,8 +404,8 @@ async function saveRefresh(key){
 }
 
 function goTab(k){
-  /* 没有这一页（没权限 / 不存在）就落回概览，避免白屏 */
-  if(!visibleTabs().some(function(t){ return t.k === k; })) k = "overview";
+  /* 没有这一页（没权限 / 不存在）就落回默认页（一般是概览；只有「我的工资」的账号落我的工资），避免白屏 */
+  if(!visibleTabs().some(function(t){ return t.k === k; })) k = homeTab();
   curTab = k;
   openGroupForTab(k);
   syncNav();
@@ -392,6 +414,8 @@ function goTab(k){
 }
 function renderTab(){
   var box = $("aMain");
+  /* 迭代 77：兜底 —— 当前页签不在可见列表里（比如只有「我的工资」的账号）就强制回到默认页 */
+  if(!visibleTabs().some(function(t){ return t.k === curTab; })) curTab = homeTab();
   if(curTab !== "progress" && typeof progStopLive === "function"){
     try{ progStopLive(); }catch(e){}
   }
