@@ -85,6 +85,7 @@ var NAV = [
     { k: "statuses", t: "状态与提示词", perm: "status.manage" },
     { k: "switches", t: "开关控制",    perm: "live.manage" },
     { k: "wages",    t: "工资查询",    perm: "wage.manage" },
+    { k: "mywage",   t: "我的工资",    perm: "wage.own" },
     { k: "export",   t: "导出表格",    perm: ["export.data", "wage.export"] }
   ] },
   { g: "mentor", t: "导师类", items: [
@@ -406,7 +407,7 @@ function renderTab(){
     progress: viewProgress, transfer: viewTransfer, accounts: viewAccounts, statuses: viewStatuses,
     switches: viewSwitches, export: viewExport, audit: viewAudit,
     mentor_rooms: viewMentorRooms, mentor_leave: viewLeaveAdmin, mentor_return: viewReturnAdmin,
-    mentor_pickup: viewPickupAdmin, wages: viewWageAdmin
+    mentor_pickup: viewPickupAdmin, wages: viewWageAdmin, mywage: viewMyWage
   }[curTab] || viewOverview;
   if(curTab === "mentor_rooms") TQ.draft = null;
   box.innerHTML = (PERIOD.ro ? roBar() : "") + fn();

@@ -784,6 +784,8 @@ tr.grp:hover td{background:#F1F5FD}
 
 /* ---------- 迭代 44：工资按月 + 联系方式可补 + 导出工资 ---------- */
 .lvmon{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 12px 8px}
+/* 迭代 76：后台「我的工资」容器（桌面端限宽居中，别把日历格拉太宽） */
+.mywage{max-width:760px;margin:0 auto 28px}
 .lvmon b{font-size:15px;color:var(--ink);min-width:108px;text-align:center}
 .lvmon button{height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:12.5px;cursor:pointer}
 .lvmon button:active{background:#F3F6FB}
@@ -1107,7 +1109,8 @@ var PERMS = [
   ["mentor.rooms",   "导师房间查询", "设置生活老师手机端「房间查询」能看到哪些字段并预览；需单独配给账号"],
   ["mentor.pickup",  "来程登记",     "后台查看全营孩子来程方式与时间汇总、按方式看名单；需单独配给账号"],
   ["mentor.return",  "返程方式",     "后台查看全营孩子返程方式与离开时间汇总、按方式看名单；需单独配给账号"],
-  ["mentor.leave",   "离营登记",     "后台查看全营孩子已离营 / 未离营情况与离营时间；需单独配给账号"]
+  ["mentor.leave",   "离营登记",     "后台查看全营孩子已离营 / 未离营情况与离营时间；需单独配给账号"],
+  ["wage.own",       "我的工资",     "后台只读查看自己的工资（按月明细与合计，含系数）；需单独配给账号"]
 ];
 var PLABEL = {};
 PERMS.forEach(function(p){ PLABEL[p[0]] = p[1]; });
@@ -2751,6 +2754,7 @@ var NAV = [
     { k: "statuses", t: "状态与提示词", perm: "status.manage" },
     { k: "switches", t: "开关控制",    perm: "live.manage" },
     { k: "wages",    t: "工资查询",    perm: "wage.manage" },
+    { k: "mywage",   t: "我的工资",    perm: "wage.own" },
     { k: "export",   t: "导出表格",    perm: ["export.data", "wage.export"] }
   ] },
   { g: "mentor", t: "导师类", items: [
@@ -3072,7 +3076,7 @@ function renderTab(){
     progress: viewProgress, transfer: viewTransfer, accounts: viewAccounts, statuses: viewStatuses,
     switches: viewSwitches, export: viewExport, audit: viewAudit,
     mentor_rooms: viewMentorRooms, mentor_leave: viewLeaveAdmin, mentor_return: viewReturnAdmin,
-    mentor_pickup: viewPickupAdmin, wages: viewWageAdmin
+    mentor_pickup: viewPickupAdmin, wages: viewWageAdmin, mywage: viewMyWage
   }[curTab] || viewOverview;
   if(curTab === "mentor_rooms") TQ.draft = null;
   box.innerHTML = (PERIOD.ro ? roBar() : "") + fn();
@@ -12174,6 +12178,39 @@ async function renderPickupAdmin(){
 /* ============================================================
    后台 · 管理类 · 工资查询（大表按月填写；生活老师 + 队长 + 其他人员）
    ============================================================ */
+/* 迭代 76：后台「我的工资」（只读，只看自己；复用生活老师端同一套 lvWageViewHtml）
+   - 权限点 wage.own（默认不授，管理员按人勾选；xtt 按约定同步补行）
+   - 姓名取账号绑定的名字：bind_key 优先，没绑就用账号姓名（staff 账号 name 就是本人名字） */
+function myWageName(){
+  var a = auth.me || {};
+  return String(a.bind_key || a.name || "").trim();
+}
+function viewMyWage(){
+  if(!can("wage.own")) return '<div class="empty"><b>没有权限</b>找管理员开「我的工资」这一项</div>';
+  renderMyWage();
+  return '<div class="empty"><b>正在读取工资</b>稍等一下</div>';
+}
+async function renderMyWage(){
+  try{
+    await Promise.all([lvLoadWages(true), lvLoadStaff(true)]);
+    if(curTab !== "mywage") return;
+    var box = $("aMain"); if(!box) return;
+    var name = myWageName();
+    var html = '<div class="hd"><div style="flex:1 1 300px;min-width:0"><h2>我的工资</h2>' +
+      '<p>只显示你自己的工资：按月看每天白天 / 夜间明细与月合计；系数由管理员在后台填写。</p></div></div>';
+    if(!name){
+      box.innerHTML = html + '<div class="empty"><b>账号没有填姓名</b>找管理员确认账号姓名是不是本人名字。</div>';
+      return;
+    }
+    box.innerHTML = html + '<div class="mywage"><div class="lpad">' + lvWageViewHtml(name) + '</div></div>';
+    lvWageBind(box, renderMyWage);
+  }catch(e){
+    if(curTab === "mywage"){
+      var b = $("aMain");
+      if(b) b.innerHTML = '<div class="empty"><b>读取工资失败</b>' + esc((e && e.message) || "网络异常") + '</div>';
+    }
+  }
+}
 function viewWageAdmin(){
   if(!can("wage.manage")) return '<div class="empty"><b>没有权限</b>找管理员开「工资查询」这一项</div>';
   renderWageAdmin();

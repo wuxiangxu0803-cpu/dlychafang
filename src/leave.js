@@ -1383,6 +1383,39 @@ async function renderPickupAdmin(){
 /* ============================================================
    后台 · 管理类 · 工资查询（大表按月填写；生活老师 + 队长 + 其他人员）
    ============================================================ */
+/* 迭代 76：后台「我的工资」（只读，只看自己；复用生活老师端同一套 lvWageViewHtml）
+   - 权限点 wage.own（默认不授，管理员按人勾选；xtt 按约定同步补行）
+   - 姓名取账号绑定的名字：bind_key 优先，没绑就用账号姓名（staff 账号 name 就是本人名字） */
+function myWageName(){
+  var a = auth.me || {};
+  return String(a.bind_key || a.name || "").trim();
+}
+function viewMyWage(){
+  if(!can("wage.own")) return '<div class="empty"><b>没有权限</b>找管理员开「我的工资」这一项</div>';
+  renderMyWage();
+  return '<div class="empty"><b>正在读取工资</b>稍等一下</div>';
+}
+async function renderMyWage(){
+  try{
+    await Promise.all([lvLoadWages(true), lvLoadStaff(true)]);
+    if(curTab !== "mywage") return;
+    var box = $("aMain"); if(!box) return;
+    var name = myWageName();
+    var html = '<div class="hd"><div style="flex:1 1 300px;min-width:0"><h2>我的工资</h2>' +
+      '<p>只显示你自己的工资：按月看每天白天 / 夜间明细与月合计；系数由管理员在后台填写。</p></div></div>';
+    if(!name){
+      box.innerHTML = html + '<div class="empty"><b>账号没有填姓名</b>找管理员确认账号姓名是不是本人名字。</div>';
+      return;
+    }
+    box.innerHTML = html + '<div class="mywage"><div class="lpad">' + lvWageViewHtml(name) + '</div></div>';
+    lvWageBind(box, renderMyWage);
+  }catch(e){
+    if(curTab === "mywage"){
+      var b = $("aMain");
+      if(b) b.innerHTML = '<div class="empty"><b>读取工资失败</b>' + esc((e && e.message) || "网络异常") + '</div>';
+    }
+  }
+}
 function viewWageAdmin(){
   if(!can("wage.manage")) return '<div class="empty"><b>没有权限</b>找管理员开「工资查询」这一项</div>';
   renderWageAdmin();

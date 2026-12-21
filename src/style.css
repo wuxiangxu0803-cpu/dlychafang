@@ -776,6 +776,8 @@ tr.grp:hover td{background:#F1F5FD}
 
 /* ---------- 迭代 44：工资按月 + 联系方式可补 + 导出工资 ---------- */
 .lvmon{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 12px 8px}
+/* 迭代 76：后台「我的工资」容器（桌面端限宽居中，别把日历格拉太宽） */
+.mywage{max-width:760px;margin:0 auto 28px}
 .lvmon b{font-size:15px;color:var(--ink);min-width:108px;text-align:center}
 .lvmon button{height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:12.5px;cursor:pointer}
 .lvmon button:active{background:#F3F6FB}
