@@ -68,8 +68,10 @@ function leaderBoot(){
   LD.ready = true;
 
   if(!LD.kids.length){
-    /* 迭代 79：名下没孩子但能查询的队长，仍然可以用「查询」查全营 */
+    /* 迭代 79：名下没孩子但能查询的队长，仍然可以用「查询」查全营
+       迭代 81：名下没孩子的队长（如 27-3 名单里没有归许婷婷负责的孩子）也要能看「工资」——工资只按本人姓名查 fy_wages，与名下有没有孩子无关 */
     if(LD.tab === "search" && can("kid.search")){ renderLeader(); return; }
+    if(LD.tab === "wage"){ renderLeader(); return; }
     renderLeaderEmpty("名单里没有归你负责的孩子。可能管理员还没把你的账号绑上队，或者这一期名单还没导。");
     return;
   }
@@ -389,12 +391,13 @@ function renderLeader(){
     LD.tab = "check";
     paintLdSeg();
   }
+  /* 迭代 81：工资只看本人（fy_wages 按姓名），名下没有孩子 / 没有房间也要能看，放在 !LD.rooms.length 之前 */
+  if(LD.tab === "wage") return renderLeadWage();
   if(!LD.rooms.length) return renderLeaderEmpty();
   if(LD.tab === "arrive") return renderLeadArrive();
   if(LD.tab === "pickup") return renderLeadPickup();
   if(LD.tab === "return") return renderLeadReturn();
   if(LD.tab === "leave") return renderLeadLeave();
-  if(LD.tab === "wage") return renderLeadWage();
 
   var p = ldProgress();
   if($("ldCnt")) $("ldCnt").textContent = "已查 " + p.done + " / " + p.total + (p.bad ? " · 异常 " + p.bad : "");
