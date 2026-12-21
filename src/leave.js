@@ -1472,6 +1472,7 @@ async function renderWageAdmin(){
       '<span class="tqstat" id="wgStat">共 ' + staff.length + " 人 × " + days.length + " 天（" + esc(ym) + "）；只填有工资的格子，空着按没填算；联系方式可直接改</span></div></div>";
     box.innerHTML = html;
     wireWageAdmin();
+    wgCoefFitAll(box);
     wgRecalc();
   }catch(e){
     if(curTab === "wages"){
@@ -1480,12 +1481,30 @@ async function renderWageAdmin(){
     }
   }
 }
+/* 迭代 80：系数格按内容自动变宽（固定 70px 时「10三期开始20」这类备注显示不全）
+   —— 中文/全角按 13px、其他按 7.2px 估宽，左右留 20px 内边距；最小 96px，最大 300px，超长可 hover 看 title */
+function wgCoefFit(inp){
+  if(!inp) return;
+  var v = String(inp.value == null ? "" : inp.value);
+  var w = 0;
+  for(var i = 0; i < v.length; i++){
+    w += v.charCodeAt(i) > 255 ? 13 : 7.2;
+  }
+  var px = Math.max(96, Math.min(300, Math.ceil(w) + 20));
+  inp.style.width = px + "px";
+}
+function wgCoefFitAll(box){
+  if(!box) return;
+  var ins = box.querySelectorAll("input[data-wgcoef]");
+  for(var i = 0; i < ins.length; i++) wgCoefFit(ins[i]);
+}
 function wireWageAdmin(){
   var box = $("aMain");
   if(!box || box.__wgBound) return;
   box.__wgBound = 1;
   box.addEventListener("input", function(e){
     if(e.target && e.target.getAttribute && e.target.getAttribute("data-wg")) wgRecalc();
+    if(e.target && e.target.getAttribute && e.target.getAttribute("data-wgcoef") != null) wgCoefFit(e.target);
   });
   box.addEventListener("change", function(e){
     if(e.target && e.target.id === "wgMonth"){

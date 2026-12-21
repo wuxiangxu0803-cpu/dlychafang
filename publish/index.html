@@ -799,8 +799,9 @@ tr.grp:hover td{background:#F1F5FD}
 .wgphin:focus{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
 .wgphin::placeholder{color:var(--faint)}
 /* 迭代 75：工资表「系数」列（空白格手填）+ 手机端查工资显示系数 + 导入预览 */
-.wgtbl .wgcoef{min-width:74px}
-.wgcoefin{width:70px;text-align:center}
+/* 迭代 80：系数格按内容自动变宽（原来固定 70px，写「10三期开始20」这类备注显示不全）；默认至少 96px，JS wgCoefFit 按字数加宽，上限 300px */
+.wgtbl .wgcoef{min-width:100px}
+.wgcoefin{width:96px;text-align:center;padding:0 6px}
 .lvcoef{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 12px 10px;padding:10px 13px;background:var(--card);border:1px solid var(--line);border-radius:12px}
 .lvcoef span{font-size:12.5px;color:var(--sub)}
 .lvcoef b{font-size:14.5px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -12550,6 +12551,7 @@ async function renderWageAdmin(){
       '<span class="tqstat" id="wgStat">共 ' + staff.length + " 人 × " + days.length + " 天（" + esc(ym) + "）；只填有工资的格子，空着按没填算；联系方式可直接改</span></div></div>";
     box.innerHTML = html;
     wireWageAdmin();
+    wgCoefFitAll(box);
     wgRecalc();
   }catch(e){
     if(curTab === "wages"){
@@ -12558,12 +12560,30 @@ async function renderWageAdmin(){
     }
   }
 }
+/* 迭代 80：系数格按内容自动变宽（固定 70px 时「10三期开始20」这类备注显示不全）
+   —— 中文/全角按 13px、其他按 7.2px 估宽，左右留 20px 内边距；最小 96px，最大 300px，超长可 hover 看 title */
+function wgCoefFit(inp){
+  if(!inp) return;
+  var v = String(inp.value == null ? "" : inp.value);
+  var w = 0;
+  for(var i = 0; i < v.length; i++){
+    w += v.charCodeAt(i) > 255 ? 13 : 7.2;
+  }
+  var px = Math.max(96, Math.min(300, Math.ceil(w) + 20));
+  inp.style.width = px + "px";
+}
+function wgCoefFitAll(box){
+  if(!box) return;
+  var ins = box.querySelectorAll("input[data-wgcoef]");
+  for(var i = 0; i < ins.length; i++) wgCoefFit(ins[i]);
+}
 function wireWageAdmin(){
   var box = $("aMain");
   if(!box || box.__wgBound) return;
   box.__wgBound = 1;
   box.addEventListener("input", function(e){
     if(e.target && e.target.getAttribute && e.target.getAttribute("data-wg")) wgRecalc();
+    if(e.target && e.target.getAttribute && e.target.getAttribute("data-wgcoef") != null) wgCoefFit(e.target);
   });
   box.addEventListener("change", function(e){
     if(e.target && e.target.id === "wgMonth"){
