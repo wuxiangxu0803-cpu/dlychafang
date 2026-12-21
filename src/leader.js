@@ -546,6 +546,9 @@ function ksResHtml(scope){
     var roomTxt = (rm && rm !== "—") ? rm : "未分房";
     var vest = String(tqAttr(m, "vest") || "").trim();
     var coach = String(tqAttr(m, "coach") || "").trim();
+    /* 迭代 83：查询结果卡片补教练电话（与生活老师电话同样可点拨号；数据取 extra.coach_phone） */
+    var cp = String(tqAttr(m, "coach_phone") || "").trim();
+    var ctel = cp.replace(/[^0-9+]/g, "");
     var tp = String(tqAttr(m, "teacher_phone") || "").trim();
     var tel = tp.replace(/[^0-9+]/g, "");
     var sa = [];
@@ -561,7 +564,9 @@ function ksResHtml(scope){
         '<div class="ksc-i"><em>生活老师</em><span>' + (m.teacher_name ? esc(m.teacher_name) : "—") +
           (tp ? (tel ? ' <a class="kstel" href="tel:' + esc(tel) + '">' + esc(tp) + '</a>' : ' <span class="kstel">' + esc(tp) + '</span>') : "") +
         '</span></div>' +
-        '<div class="ksc-i"><em>教练</em><span>' + (coach ? esc(coach) : "—") + '</span></div>' +
+        '<div class="ksc-i"><em>教练</em><span>' + (coach ? esc(coach) : "—") +
+          (cp ? (ctel ? ' <a class="kstel" href="tel:' + esc(ctel) + '">' + esc(cp) + '</a>' : ' <span class="kstel">' + esc(cp) + '</span>') : "") +
+        '</span></div>' +
         '<div class="ksc-i"><em>队长</em><span>' + (m.leader_name ? esc(m.leader_name) : "—") + '</span></div>' +
       '</div>' +
     '</div>';
