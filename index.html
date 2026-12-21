@@ -1155,7 +1155,7 @@ var PERMS = [
   ["mentor.pickup",  "来程登记",     "后台查看全营孩子来程方式与时间汇总、按方式看名单；需单独配给账号"],
   ["mentor.return",  "返程方式",     "后台查看全营孩子返程方式与离开时间汇总、按方式看名单；需单独配给账号"],
   ["mentor.leave",   "离营登记",     "后台查看全营孩子已离营 / 未离营情况与离营时间；需单独配给账号"],
-  ["wage.own",       "我的工资",     "后台只读查看自己的工资（按月明细与合计，含系数）；需单独配给账号"],
+  ["wage.own",       "我的工资",     "手机端 / 后台只读查看自己的工资（按月明细与合计，含系数）；生活老师账号默认带，其他账号需单独配给"],
   ["kid.search",     "营员查询",     "在队长端「查询」页或后台按营员姓名 / 马甲号 / 教练 / 生活老师 / 房间查本期所有营员（只读）；队长账号自动有，其他账号需单独配给"]
 ];
 var PLABEL = {};
@@ -5483,6 +5483,14 @@ function leaderDefPerms(keys){
   LEAD_DEF_PERMS.forEach(function(k){ if(keys.indexOf(k) < 0) keys.push(k); });
   return keys;
 }
+/* 迭代 82：生活老师账号固定带「我的工资」（wage.own）——手机端「工资」页签只显示自己，
+   不影响报到。生活老师角色不带任何后台功能点：弹窗里功能点区域是隐藏的，
+   读到的勾选（新建时默认勾的队长三项）不能带进生活老师账号，这里直接忽略传入值只返回固定项。
+   新建 / 改角色 / 批量建号都走 teacherDefPerms()，别在各处手写空数组 */
+var TEACHER_DEF_PERMS = ["wage.own"];
+function teacherDefPerms(keys){
+  return TEACHER_DEF_PERMS.slice();
+}
 
 /* ---------- 弹窗 ---------- */
 function modalClose(){
@@ -5722,7 +5730,7 @@ async function renderAccounts(){
       scope = "全部";
     }
     var ptxt = a.role === "admin" ? "（全部）" :
-      (a.role === "teacher" ? "手机端 · 登记报到（只能改自己名下）" :
+      (a.role === "teacher" ? "手机端 · 登记报到（只能改自己名下）" + (ps.length ? " · " + ps.map(function(k){ return PLABEL[k] || k; }).join("、") : "") :
         (ps.length ? ps.map(function(k){ return PLABEL[k] || k; }).join("、") : '<span class="tag warn">没勾权限</span>'));
     html += "<tr data-id='" + esc(a.id) + "'><td><b>" + esc(a.id) + "</b></td><td>" + esc(a.name) + "</td><td>" +
       (a.role === "admin" ? '<span class="tag b">超级管理员</span>' :
@@ -5804,7 +5812,7 @@ function openAccountForm(acc){
     '<input id="fName" value="' + esc(acc ? acc.name : "") + '" placeholder="一般和登录名一样"></label>';
   body += '<label class="fld"><span>角色</span><select id="fRole">' +
     '<option value="leader"' + (role === "leader" ? " selected" : "") + '>队长（手机查房 + 看报到）</option>' +
-    '<option value="teacher"' + (role === "teacher" ? " selected" : "") + ">生活老师（手机登记报到）</option>" +
+    '<option value="teacher"' + (role === "teacher" ? " selected" : "") + ">生活老师（手机登记报到 + 看自己工资）</option>" +
     '<option value="staff"' + (role === "staff" ? " selected" : "") + ">工作人员（后台，按权限）</option>" +
     (role === "admin" ? '<option value="admin" selected>超级管理员</option>' : "") +
     "</select></label>";
@@ -5813,8 +5821,8 @@ function openAccountForm(acc){
   body += '<label class="fld"><span>' + (isNew ? "初始密码（他第一次登录后要自己改）" : "不需要填，改权限不影响密码") + "</span>" +
     (isNew ? '<input id="fInit" value="' + DEF_INIT_PWD + '">' : '<input id="fInit" value="" disabled placeholder="重置密码请用行内按钮">') +
     "</label>";
-  body += '<div class="fld" id="fPermWrap"><span>功能点（队长默认勾「本队查房」+「撤销登记」+「营员查询」；取消「撤销登记」队长手机上就没有撤销按钮；取消「营员查询」队长手机顶部就没有「查询」页签；生活老师不用勾）</span>' +
-    permGrid(acc ? (ACCT.perms[acc.id] || []) : (role === "teacher" ? [] : (role === "leader" ? LEAD_DEF_PERMS.slice() : ["check.own"])), role === "admin", ro) + "</div>";
+  body += '<div class="fld" id="fPermWrap"><span>功能点（队长默认勾「本队查房」+「撤销登记」+「营员查询」；取消「撤销登记」队长手机上就没有撤销按钮；取消「营员查询」队长手机顶部就没有「查询」页签；生活老师不用勾，默认带「我的工资」，手机端只多一个「工资」页签、只看自己）</span>' +
+    permGrid(acc ? (ACCT.perms[acc.id] || []) : (role === "teacher" ? TEACHER_DEF_PERMS.slice() : (role === "leader" ? LEAD_DEF_PERMS.slice() : ["check.own"])), role === "admin", ro) + "</div>";
   body += '<p class="err" id="mErr"></p>';
 
   modal({
@@ -5837,6 +5845,7 @@ function openAccountForm(acc){
   // 角色切换：手机端（队长 / 生活老师）才显示绑定，绑定名单也跟着换
   // 注意：打开弹窗时也要跑一次做显隐，但不能把已绑定的队长/老师冲掉（否则保存权限时会把人绑错队）
   var sel = $("fRole");
+  var prevBind = "";
   function applyRole(initial){
     if(!sel) return;
     var r = sel.value;
@@ -5858,12 +5867,21 @@ function openAccountForm(acc){
     }
     var pw = $("fPermWrap");
     if(pw) pw.style.display = r === "teacher" ? "none" : "";
+    /* 迭代 82：切到生活老师时把隐藏的勾选清成固定项（只留「我的工资」），
+       否则新建时默认勾的队长三项会被 readPermGrid 读进去 */
+    if(r === "teacher"){
+      Array.prototype.forEach.call(document.querySelectorAll('#fPermWrap input[data-perm]'), function(cb){
+        cb.checked = TEACHER_DEF_PERMS.indexOf(cb.getAttribute("data-perm")) >= 0;
+      });
+    }
     if(phone && isNew){
       var idIn = $("fId"), nm = $("fName");
       var first = fb ? fb.value : "";
-      if(idIn && !idIn.value && first) idIn.value = first;
-      if(nm && !nm.value && first) nm.value = first;
+      /* 新建时登录名 / 显示名若是上一角色自动带出的（没手改过），跟着换角色一起更新 */
+      if(idIn && first && (!idIn.value || idIn.value === prevBind)) idIn.value = first;
+      if(nm && first && (!nm.value || nm.value === prevBind)) nm.value = first;
     }
+    prevBind = fb ? fb.value : "";
   }
   if(sel) sel.onchange = function(){ applyRole(false); };
   applyRole(true);
@@ -5873,6 +5891,7 @@ function openAccountForm(acc){
     var idIn = $("fId"), nm = $("fName");
     if(idIn && !idIn.disabled) idIn.value = fb2.value;
     if(nm) nm.value = fb2.value;
+    prevBind = fb2.value;
   };
 }
 
@@ -5901,7 +5920,7 @@ async function createAccount(btn){
     }]);
     var keys = readPermGrid();
     if(role === "leader") keys = leaderDefPerms(keys);
-    if(role === "teacher") keys = [];
+    if(role === "teacher") keys = teacherDefPerms(keys);
     await savePerms(id, keys);
     await audit("account.create", id, null, { role: role, bind: bind, perms: keys });
     modalClose();
@@ -5921,7 +5940,7 @@ async function saveAccount(btn, acc){
   var bind = phone ? ($("fBind") ? $("fBind").value : (acc.bind_key || acc.name)) : null;
   var keys = readPermGrid();
   if(role === "leader") keys = leaderDefPerms(keys);
-  if(role === "teacher") keys = [];
+  if(role === "teacher") keys = teacherDefPerms(keys);
   btn.disabled = true; btn.textContent = "保存中…";
   try{
     // 只改这几个字段，绝不碰 salt / hash / pwd_set（用 upsert 会把它们写成空）
@@ -6094,7 +6113,7 @@ async function bulkCreateTeachers(){
   if(!todo.length) return toast("生活老师都已有账号", "ok");
   var ok = window.confirm("给这 " + todo.length + " 位生活老师建号：\n\n" + todo.join("、") +
     "\n\n初始密码统一 " + DEF_INIT_PWD + "，他们第一次登录后必须自己改。\n" +
-    "他们登录后只能给自己名下孩子登记报到。");
+    "他们登录后只能给自己名下孩子登记报到，还能在手机端「工资」页签看自己的工资（只看自己）。");
   if(!ok) return;
   var done = 0, fails = [];
   for(var i = 0; i < todo.length; i++){
@@ -6106,7 +6125,7 @@ async function bulkCreateTeachers(){
         id: n, name: n, role: "teacher", salt: salt, hash: h,
         pwd_set: true, must_change: true, active: true, fail_count: 0, bind_key: n
       }], { onConflict: "id" });
-      await savePerms(n, []);
+      await savePerms(n, TEACHER_DEF_PERMS.slice());
       done++;
     }catch(e){ fails.push(n + "：" + (e.message || "失败")); }
   }
