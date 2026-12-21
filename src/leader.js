@@ -104,7 +104,7 @@ function wireLdSeg(){
     paintLdSeg();
     renderLeader();
     window.scrollTo(0, 0);
-    if(k === "wage" && typeof lvLoadWages === "function") lvLoadWages(true).then(function(){ if(LD.tab === "wage") renderLeader(); }).catch(function(){});
+    if(k === "wage" && typeof lvLoadWages === "function") Promise.all([lvLoadWages(true), lvLoadStaff(true)]).then(function(){ if(LD.tab === "wage") renderLeader(); }).catch(function(){});
     else if(k === "pickup" && typeof lvLoadPicks === "function") lvLoadPicks(true).then(function(){ if(LD.tab === "pickup") renderLeader(); }).catch(function(){});
     else if((k === "return" || k === "leave") && typeof lvLoadDeps === "function") lvLoadDeps(true).then(function(){ if(LD.tab === k) renderLeader(); }).catch(function(){});
     else if(k === "arrive" && typeof loadArrivals === "function") loadArrivals().then(function(){ if(LD.tab === "arrive") renderLeader(); }).catch(function(){});

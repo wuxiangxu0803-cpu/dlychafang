@@ -115,7 +115,7 @@ function expRows(k, D){
     var wDays = lvMonthDays(ym);
     var staff = D.staff || [];
     var wmap = D.wageMap || lvWageMap(ym, D.wages || []);
-    var head6 = ["姓名", "身份", "联系方式"];
+    var head6 = ["姓名", "身份", "联系方式", "系数"];
     wDays.forEach(function(d){
       var dt = new Date(d + "T00:00:00");
       var tag = (dt.getMonth() + 1) + "/" + dt.getDate() + " 周" + "日一二三四五六".charAt(dt.getDay());
@@ -123,7 +123,7 @@ function expRows(k, D){
     });
     head6.push("白天合计", "夜间合计", "本月总计");
     var rows6 = staff.map(function(s){
-      var row = [s.name, s.roleName || lvRoleName(s.role), s.phone || ""];
+      var row = [s.name, s.roleName || lvRoleName(s.role), s.phone || "", s.coef || ""];
       var sd = 0, sn = 0;
       wDays.forEach(function(d){
         var r = wmap[s.key + "|" + d] || {};
@@ -134,7 +134,7 @@ function expRows(k, D){
       row.push(sd, sn, sd + sn);
       return row;
     });
-    return { rows: [head6].concat(rows6), widths: [10, 9, 14].concat(wDays.map(function(){ return 9; }).concat([9, 9, 9])) };
+    return { rows: [head6].concat(rows6), widths: [10, 9, 14, 8].concat(wDays.map(function(){ return 9; }).concat([9, 9, 9])) };
   }
 
   /* 换房 */

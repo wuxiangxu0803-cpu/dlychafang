@@ -663,6 +663,7 @@ var AUD_ACT = {
   "leave.clear": "清空离营状态",
   "leave.admin.clear": "后台清除离营状态",
   "wage.save": "保存工资表",
+  "wage.import": "导入工资表",
   "member.edit": "修改营员信息",
   "room.assign": "校准房号",
   "transfer.manage": "登记换房",
@@ -769,6 +770,8 @@ function auditBrief(r){
       (mch.length ? "改了 " + mch.join("、") : "无改动") + (a.room_moved ? "（房号有变动）" : "");
   }
   if(act === "wage.save") return "保存工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人 × " + (a.days || 0) + " 天 / " + (a.rows || 0) + " 格）";
+  if(act === "wage.import") return "导入工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人" +
+    (a.added ? "，新增 " + a.added + " 人" : "") + (a.days ? "，" + a.days + " 天" : "") + (a.file ? "，" + a.file : "") + "）";
   if(act === "transfer.manage" || act === "transfer.create")
     return (b.room || "—") + " → " + (a.room || "—") + " · 老师 " + (b.teacher || "—") + " → " + (a.teacher || "—") +
       " · 队长 " + (a.leaders || "—") + (a.eff ? " · " + md(a.eff) + " 起" : "");

@@ -796,6 +796,16 @@ tr.grp:hover td{background:#F1F5FD}
 .wgphin{width:100px;height:28px;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-size:12px;background:#fff;color:var(--ink);outline:none;font-variant-numeric:tabular-nums}
 .wgphin:focus{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
 .wgphin::placeholder{color:var(--faint)}
+/* 迭代 75：工资表「系数」列（空白格手填）+ 手机端查工资显示系数 + 导入预览 */
+.wgtbl .wgcoef{min-width:74px}
+.wgcoefin{width:70px;text-align:center}
+.lvcoef{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 12px 10px;padding:10px 13px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.lvcoef span{font-size:12.5px;color:var(--sub)}
+.lvcoef b{font-size:14.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.wgitb{width:100%;font-size:13px}
+.wgitb th{width:136px;text-align:left;font-weight:500;color:var(--sub);padding:6px 10px 6px 0;vertical-align:top;white-space:nowrap;background:transparent;position:static}
+.wgitb td{padding:6px 0;text-align:left;white-space:normal;border:0}
+.wgiem{font-style:normal;color:var(--sub)}
 
 /* ===== 迭代 46：来程登记 / 三态报到 / 房间查询电话 / 返程统计 ===== */
 #ldSeg{overflow-x:auto;scrollbar-width:none}
@@ -6041,6 +6051,7 @@ var AUD_ACT = {
   "leave.clear": "清空离营状态",
   "leave.admin.clear": "后台清除离营状态",
   "wage.save": "保存工资表",
+  "wage.import": "导入工资表",
   "member.edit": "修改营员信息",
   "room.assign": "校准房号",
   "transfer.manage": "登记换房",
@@ -6147,6 +6158,8 @@ function auditBrief(r){
       (mch.length ? "改了 " + mch.join("、") : "无改动") + (a.room_moved ? "（房号有变动）" : "");
   }
   if(act === "wage.save") return "保存工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人 × " + (a.days || 0) + " 天 / " + (a.rows || 0) + " 格）";
+  if(act === "wage.import") return "导入工资表" + (a.month ? " " + a.month : "") + "（" + (a.people || 0) + " 人" +
+    (a.added ? "，新增 " + a.added + " 人" : "") + (a.days ? "，" + a.days + " 天" : "") + (a.file ? "，" + a.file : "") + "）";
   if(act === "transfer.manage" || act === "transfer.create")
     return (b.room || "—") + " → " + (a.room || "—") + " · 老师 " + (b.teacher || "—") + " → " + (a.teacher || "—") +
       " · 队长 " + (a.leaders || "—") + (a.eff ? " · " + md(a.eff) + " 起" : "");
@@ -6456,7 +6469,7 @@ function wireLdSeg(){
     paintLdSeg();
     renderLeader();
     window.scrollTo(0, 0);
-    if(k === "wage" && typeof lvLoadWages === "function") lvLoadWages(true).then(function(){ if(LD.tab === "wage") renderLeader(); }).catch(function(){});
+    if(k === "wage" && typeof lvLoadWages === "function") Promise.all([lvLoadWages(true), lvLoadStaff(true)]).then(function(){ if(LD.tab === "wage") renderLeader(); }).catch(function(){});
     else if(k === "pickup" && typeof lvLoadPicks === "function") lvLoadPicks(true).then(function(){ if(LD.tab === "pickup") renderLeader(); }).catch(function(){});
     else if((k === "return" || k === "leave") && typeof lvLoadDeps === "function") lvLoadDeps(true).then(function(){ if(LD.tab === k) renderLeader(); }).catch(function(){});
     else if(k === "arrive" && typeof loadArrivals === "function") loadArrivals().then(function(){ if(LD.tab === "arrive") renderLeader(); }).catch(function(){});
@@ -7570,7 +7583,7 @@ function tTabReload(kind){
     T.bind = bind;
     T.kids = DB.members.filter(function(m){ return String(m.teacher_name || "").trim() === bind; });
     T.rooms = roomsOfTeacher(bind);
-    if(kind === "wage") return lvLoadWages(true);
+    if(kind === "wage") return Promise.all([lvLoadWages(true), lvLoadStaff(true)]);
     if(kind === "pickup") return lvLoadPicks(true);
     if(kind === "rooms") return null;
     return lvLoadDeps(true);
@@ -10425,7 +10438,7 @@ function expRows(k, D){
     var wDays = lvMonthDays(ym);
     var staff = D.staff || [];
     var wmap = D.wageMap || lvWageMap(ym, D.wages || []);
-    var head6 = ["姓名", "身份", "联系方式"];
+    var head6 = ["姓名", "身份", "联系方式", "系数"];
     wDays.forEach(function(d){
       var dt = new Date(d + "T00:00:00");
       var tag = (dt.getMonth() + 1) + "/" + dt.getDate() + " 周" + "日一二三四五六".charAt(dt.getDay());
@@ -10433,7 +10446,7 @@ function expRows(k, D){
     });
     head6.push("白天合计", "夜间合计", "本月总计");
     var rows6 = staff.map(function(s){
-      var row = [s.name, s.roleName || lvRoleName(s.role), s.phone || ""];
+      var row = [s.name, s.roleName || lvRoleName(s.role), s.phone || "", s.coef || ""];
       var sd = 0, sn = 0;
       wDays.forEach(function(d){
         var r = wmap[s.key + "|" + d] || {};
@@ -10444,7 +10457,7 @@ function expRows(k, D){
       row.push(sd, sn, sd + sn);
       return row;
     });
-    return { rows: [head6].concat(rows6), widths: [10, 9, 14].concat(wDays.map(function(){ return 9; }).concat([9, 9, 9])) };
+    return { rows: [head6].concat(rows6), widths: [10, 9, 14, 8].concat(wDays.map(function(){ return 9; }).concat([9, 9, 9])) };
   }
 
   /* 换房 */
@@ -11301,7 +11314,9 @@ function lvStaffList(){
     var o = ov[name];
     var manual = !!(o && o.phone != null && String(o.phone) !== "");
     out.push({ key: name, name: name, role: role, roleName: roleName,
-      phone: manual ? String(o.phone) : "", manual: manual });
+      phone: manual ? String(o.phone) : "", manual: manual,
+      /* 迭代 75：系数（后台工资表「系数」列手填，存 fy_staff.coef，手机端查工资也显示） */
+      coef: (o && o.coef != null) ? String(o.coef) : "" });
   }
   DB.members.forEach(function(m){ add(m.teacher_name, "teacher", "生活老师"); });
   DB.members.forEach(function(m){ add(m.leader_name, "leader", "队长"); });
@@ -11310,7 +11325,8 @@ function lvStaffList(){
     if(!lvBadStaff(n) && !seen[n]){
       seen[n] = 1;
       out.push({ key: n, name: n, role: r.role || "other", roleName: lvRoleName(r.role),
-        phone: r.phone == null ? "" : String(r.phone), manual: true });
+        phone: r.phone == null ? "" : String(r.phone), manual: true,
+        coef: r.coef == null ? "" : String(r.coef) });
     }
   });
   out.forEach(function(s){
@@ -11321,6 +11337,18 @@ function lvStaffList(){
     }
   });
   return out;
+}
+/* 迭代 75：某人的系数（fy_staff.coef；没填返回空串） */
+function lvCoefOf(name){
+  var n = String(name || "").trim();
+  if(!n) return "";
+  var list = LV.staff || [];
+  for(var i = 0; i < list.length; i++){
+    if(String((list[i] && list[i].name) || "").trim() === n){
+      return list[i].coef == null ? "" : String(list[i].coef);
+    }
+  }
+  return "";
 }
 function lvWageMap(ym, list){
   var map = {};
@@ -11390,8 +11418,13 @@ function lvWageViewHtml(name){
   var html = '<div class="lvmon">' +
     '<button type="button" data-lvmon="-1">‹ 上月</button>' +
     '<b>' + esc(lvMonthLabel(ym)) + '</b>' +
-    '<button type="button" data-lvmon="1">下月 ›</button></div>' +
-    '<div class="lvseg" id="lvWageSeg">' +
+    '<button type="button" data-lvmon="1">下月 ›</button></div>';
+  /* 迭代 75：系数（管理员在后台工资表「系数」列填的，空着不显示） */
+  var coef = lvCoefOf(name);
+  if(coef !== ""){
+    html += '<div class="lvcoef"><span>系数</span><b>' + esc(coef) + "</b></div>";
+  }
+  html += '<div class="lvseg" id="lvWageSeg">' +
     '<button type="button" data-lvsub="detail"' + (LV.sub === "detail" ? ' class="on"' : "") + ">明细</button>" +
     '<button type="button" data-lvsub="total"' + (LV.sub === "total" ? ' class="on"' : "") + ">合计</button></div>";
   if(LV.sub === "total"){
@@ -11444,9 +11477,9 @@ function renderTeacherWage(){
   var box = $("tBody");
   if(!box) return;
   var name = String(T.bind || (auth.me && (auth.me.bind_key || auth.me.name)) || "").trim();
-  if(!LV.wageReady){
+  if(!LV.wageReady || !LV.staffReady){
     box.innerHTML = lvLoadingHtml("正在读取工资…");
-    lvLoadWages(true).then(function(){ if(T.tab === "wage") renderTeacher(); })
+    Promise.all([lvLoadWages(true), lvLoadStaff(true)]).then(function(){ if(T.tab === "wage") renderTeacher(); })
       .catch(function(e){ if(T.tab === "wage") box.innerHTML = lvLoadingHtml("读取失败：" + (e.message || "网络异常")); });
     return;
   }
@@ -11462,9 +11495,9 @@ function renderLeadWage(){
   if($("ldCnt")) $("ldCnt").textContent = "工资查询";
   if($("ldBar")) $("ldBar").style.width = "0";
   if($("ldSync")) $("ldSync").textContent = "只显示你自己的工资";
-  if(!LV.wageReady){
+  if(!LV.wageReady || !LV.staffReady){
     box.innerHTML = lvLoadingHtml("正在读取工资…");
-    lvLoadWages(true).then(function(){ if(LD.tab === "wage") renderLeader(); })
+    Promise.all([lvLoadWages(true), lvLoadStaff(true)]).then(function(){ if(LD.tab === "wage") renderLeader(); })
       .catch(function(e){ if(LD.tab === "wage") box.innerHTML = lvLoadingHtml("读取失败：" + (e.message || "网络异常")); });
     return;
   }
@@ -12153,8 +12186,12 @@ async function renderWageAdmin(){
     var box = $("aMain"); if(!box) return;
     var ym = lvCurMonth();
     var staff = lvStaffList(), days = lvMonthDays(ym), map = lvWageMap(ym);
-    var html = '<div class="hd"><div><h2>工资查询</h2><p>工资以「月」为单位：左边是人员姓名、身份、联系方式（生活老师自动读取名单/分房表里的电话；队长、只带「不住宿」走读生的老师名单里没有电话时，直接在「可填」格子里填手机号，点「确定保存」后会记住，导出也会带上）；后面按整月的每一天填白天 / 夜间工资（元），填完点「确定保存」，以后可随时再改。后勤人员后续加入。</p></div>' +
-      '<button class="btn primary sm2" id="wgSaveTop">确定保存</button></div>' +
+    var html = '<div class="hd"><div style="flex:1 1 300px;min-width:0"><h2>工资查询</h2><p>工资以「月」为单位：左边是人员姓名、身份、联系方式、系数（生活老师自动读取名单/分房表里的电话；队长、只带「不住宿」走读生的老师名单里没有电话时，直接在「可填」格子里填手机号；「系数」是空白格，自己写，保存后本人手机端查工资时也能看到）；后面按整月的每一天填白天 / 夜间工资（元）。改完点最下面「确定保存」。右上角可导入 Excel（表头要有「姓名」；日期列写成「12/1 白天」「12/1 夜间」，多出来的列自动忽略）或导出当前工资表。</p></div>' +
+      '<div class="hdr">' +
+        '<button type="button" class="btn sm" id="wgImport">导入 Excel</button>' +
+        '<button type="button" class="btn primary sm" id="wgExport">导出 Excel</button>' +
+      '</div>' +
+      '<input type="file" id="wgFile" accept=".xlsx,.xls,.csv" style="display:none"></div>' +
       '<div class="wgbar">' +
         '<button type="button" class="btn sm" data-wgmon="-1">‹ 上月</button>' +
         '<input type="month" id="wgMonth" class="wgmon" value="' + esc(ym) + '" aria-label="工资月份">' +
@@ -12167,7 +12204,7 @@ async function renderWageAdmin(){
       box.innerHTML = html; wireWageAdmin(); return;
     }
     html += '<div class="tblwrap wgtblwrap"><table class="wgtbl"><thead><tr>' +
-      '<th class="wgnm" rowspan="2">姓名</th><th rowspan="2">身份</th><th class="wgph" rowspan="2">联系方式</th>';
+      '<th class="wgnm" rowspan="2">姓名</th><th rowspan="2">身份</th><th class="wgph" rowspan="2">联系方式</th><th class="wgcoef" rowspan="2">系数</th>';
     days.forEach(function(d){
       var dt = new Date(d + "T00:00:00");
       var wk = "日一二三四五六".charAt(dt.getDay());
@@ -12178,7 +12215,8 @@ async function renderWageAdmin(){
     html += '<th class="wgsub">白天</th><th class="wgsub">夜间</th><th class="wgsub">总计</th></tr></thead><tbody>';
     staff.forEach(function(s){
       html += '<tr><td class="wgnm"><b>' + esc(s.name) + '</b></td><td><span class="tag ' + (s.role === "leader" ? "b" : "") + '">' + esc(s.roleName) + "</span></td>" +
-        '<td class="wgph"><input class="wgphin" type="tel" inputmode="tel" data-wgph="' + esc(s.key) + '" value="' + esc(s.phone || "") + '" placeholder="可填" title="系统没抓到时手动填，保存后记住"></td>';
+        '<td class="wgph"><input class="wgphin" type="tel" inputmode="tel" data-wgph="' + esc(s.key) + '" value="' + esc(s.phone || "") + '" placeholder="可填" title="系统没抓到时手动填，保存后记住"></td>' +
+        '<td class="wgcoef"><input class="wgphin wgcoefin" type="text" autocomplete="off" data-wgcoef="' + esc(s.key) + '" value="' + esc(s.coef || "") + '" title="系数：自己填，保存后手机端查工资也会显示"></td>';
       days.forEach(function(d){
         var r = map[s.key + "|" + d] || {};
         /* 迭代 48：数字格改成纯文字输入（inputmode=decimal 调数字键盘），不要上下调整的步进按钮 */
@@ -12212,11 +12250,22 @@ function wireWageAdmin(){
       var v = String(e.target.value || "");
       if(lvMonthOk(v)){ LV.wm = v; if(curTab === "wages") renderWageAdmin(); }
       else { e.target.value = lvCurMonth(); }
+      return;
+    }
+    if(e.target && e.target.id === "wgFile"){
+      var f = e.target.files && e.target.files[0];
+      if(f) wgImportFile(f);
     }
   });
   box.addEventListener("click", function(e){
     var t = e.target;
-    if(t && (t.id === "wgSave" || t.id === "wgSaveTop")){ saveWageTable(); return; }
+    if(t && t.id === "wgSave"){ saveWageTable(); return; }
+    if(t && t.id === "wgImport"){
+      var fi = $("wgFile");
+      if(fi){ try{ fi.value = ""; }catch(err){} fi.click(); }
+      return;
+    }
+    if(t && t.id === "wgExport"){ wgExportXlsx(); return; }
     var mb = t && t.getAttribute ? t.getAttribute("data-wgmon") : null;
     if(mb != null){
       var dir = Number(mb) || 0;
@@ -12268,12 +12317,19 @@ async function saveWageTable(){
   for(var p = 0; p < phIn.length; p++){
     phs[phIn[p].getAttribute("data-wgph")] = String(phIn[p].value == null ? "" : phIn[p].value).trim();
   }
+  /* 迭代 75：系数（空白格，自己填，存 fy_staff.coef；手机端查工资会显示） */
+  var coefs = {};
+  var cfIn = box.querySelectorAll("input[data-wgcoef]");
+  for(var q = 0; q < cfIn.length; q++){
+    coefs[cfIn[q].getAttribute("data-wgcoef")] = String(cfIn[q].value == null ? "" : cfIn[q].value).trim();
+  }
   var now = new Date().toISOString();
   var by = (auth.me && auth.me.name) || "管理员";
   var rows = [], stRows = [];
   staff.forEach(function(s){
     var phone = phs[s.key] != null ? phs[s.key] : (s.phone || "");
-    stRows.push({ id: s.key, name: s.name, role: s.role, phone: phone, updated_at: now, updated_by: by });
+    var coef = coefs[s.key] != null ? coefs[s.key] : (s.coef || "");
+    stRows.push({ id: s.key, name: s.name, role: s.role, phone: phone, coef: coef, updated_at: now, updated_by: by });
     days.forEach(function(d){
       var id = "wg-" + ym + "-" + s.key + "-" + d;
       rows.push({
@@ -12285,7 +12341,7 @@ async function saveWageTable(){
       });
     });
   });
-  var btns = [$("wgSave"), $("wgSaveTop")];
+  var btns = [$("wgSave")];
   btns.forEach(function(b){ if(b){ b.disabled = true; b.textContent = "保存中…"; } });
   var beforeN = (LV.wages || []).length;
   try{
@@ -12299,6 +12355,348 @@ async function saveWageTable(){
   }catch(e){
     toast("保存失败：" + (e.message || "网络异常"), "bad");
     btns.forEach(function(b){ if(b){ b.disabled = false; b.textContent = "确定保存"; } });
+  }
+}
+
+/* ============================================================
+   迭代 75：工资表导出 / 导入 Excel（后台右上角）
+   - 导出：当前月份 + 页面上正在显示的内容（含未保存的改动）→ .xlsx
+   - 导入：只摘取系统要的列（姓名 / 身份 / 联系方式 / 系数 / 每天的白天·夜间），
+           多出来的列一律忽略；支持一行表头，也支持两行表头（上排日期、下排白天/夜间）
+   ============================================================ */
+function wgExportXlsx(){
+  if(!can("wage.manage")){ toast("没有权限", "bad"); return; }
+  var box = $("aMain"); if(!box) return;
+  var ym = lvCurMonth(), staff = lvStaffList(), days = lvMonthDays(ym);
+  var vals = {}, phs = {}, coefs = {};
+  [].slice.call(box.querySelectorAll("input[data-wg]")).forEach(function(inp){
+    vals[inp.getAttribute("data-wg")] = String(inp.value == null ? "" : inp.value).trim();
+  });
+  [].slice.call(box.querySelectorAll("input[data-wgph]")).forEach(function(inp){
+    phs[inp.getAttribute("data-wgph")] = String(inp.value == null ? "" : inp.value).trim();
+  });
+  [].slice.call(box.querySelectorAll("input[data-wgcoef]")).forEach(function(inp){
+    coefs[inp.getAttribute("data-wgcoef")] = String(inp.value == null ? "" : inp.value).trim();
+  });
+  var head = ["姓名", "身份", "联系方式", "系数"];
+  days.forEach(function(d){
+    var dt = new Date(d + "T00:00:00");
+    var tag = (dt.getMonth() + 1) + "/" + dt.getDate() + " 周" + "日一二三四五六".charAt(dt.getDay());
+    head.push(tag + " 白天", tag + " 夜间");
+  });
+  head.push("白天合计", "夜间合计", "本月总计");
+  var rows = staff.map(function(s){
+    var phone = phs[s.key] != null ? phs[s.key] : (s.phone || "");
+    var coef = coefs[s.key] != null ? coefs[s.key] : (s.coef || "");
+    var row = [s.name, s.roleName || lvRoleName(s.role), phone, coef];
+    var sd = 0, sn = 0;
+    days.forEach(function(d){
+      var a = vals[s.key + "|" + d + "|d"], b = vals[s.key + "|" + d + "|n"];
+      var an = a === "" ? null : Number(a), bn = b === "" ? null : Number(b);
+      if(an != null && !isNaN(an)){ sd += an; row.push(an); } else row.push("");
+      if(bn != null && !isNaN(bn)){ sn += bn; row.push(bn); } else row.push("");
+    });
+    row.push(sd, sn, sd + sn);
+    return row;
+  });
+  var widths = [10, 9, 14, 8].concat(days.map(function(){ return 9; }).concat([9, 9, 9]));
+  return expQuickXlsx("工资 " + ym, "工资-" + ym, [head].concat(rows), widths);
+}
+function wgNormHead(s){
+  return String(s == null ? "" : s).replace(/[\s\u3000]/g, "").replace(/[（）()：:]/g, "").toLowerCase();
+}
+/* 表头识别：只认系统要的四列；身份证号 / 银行卡 / 备注 之类一律不当成要的列 */
+function wgMatchHead(text){
+  var t = wgNormHead(text);
+  if(!t) return "";
+  if(/身份证|证件|银行卡|卡号|备注|说明|合计|总计|小计|汇总/.test(t)) return "";
+  var exact = {
+    "姓名": "name", "名字": "name", "员工姓名": "name", "人员姓名": "name", "员工": "name", "人员": "name",
+    "身份": "role", "角色": "role", "岗位": "role", "职位": "role", "人员类型": "role", "类型": "role", "类别": "role",
+    "联系方式": "phone", "联系电话": "phone", "手机号": "phone", "手机号码": "phone", "手机": "phone", "电话": "phone",
+    "系数": "coef", "工资系数": "coef", "系数值": "coef"
+  };
+  if(exact[t]) return exact[t];
+  if(t.indexOf("系数") >= 0) return "coef";
+  if(t.indexOf("姓名") >= 0 && !/家长|孩子|营员|学生|联系人/.test(t)) return "name";
+  if(/身份|角色|岗位|职位/.test(t)) return "role";
+  if(/联系方式|电话|手机/.test(t)) return "phone";
+  return "";
+}
+/* 日期列识别：12/1 白天、12月1日 夜间、2026-12-01 白班、1日 白天 都认；合计列没有日期，不认 */
+function wgDayHead(text){
+  var t = String(text == null ? "" : text).replace(/[\s\u3000]/g, "");
+  if(!t) return null;
+  var kind = "";
+  if(/夜/.test(t)) kind = "n";
+  else if(/白/.test(t)) kind = "d";
+  if(!kind) return null;
+  var y = 0, m = 0, d = 0, r;
+  r = t.match(/(\d{4})[-\/年.](\d{1,2})[-\/月.](\d{1,2})/);
+  if(r){ y = +r[1]; m = +r[2]; d = +r[3]; }
+  else{
+    r = t.match(/(\d{1,2})[-\/月.](\d{1,2})[日号]?/);
+    if(r){ m = +r[1]; d = +r[2]; }
+    else{
+      r = t.match(/(\d{1,2})[日号]/);
+      if(r) d = +r[1];
+    }
+  }
+  if(!d || d < 1 || d > 31) return null;
+  if(m && (m < 1 || m > 12)) return null;
+  return { y: y, m: m, d: d, kind: kind };
+}
+function wgCell(v){
+  if(v == null) return "";
+  if(typeof v === "number") return isFinite(v) ? String(v) : "";
+  return String(v).trim();
+}
+/* 金额格：空 / — / 休 / 请假 当没填；数字去掉 ¥ 和逗号；其它文字算无效 */
+function wgAmt(v){
+  if(v == null) return "";
+  if(typeof v === "number") return (!isFinite(v) || v < 0) ? null : String(v);
+  var s = String(v).trim().replace(/[¥￥,，\s\u3000]/g, "");
+  if(s === "" || /^[-—－–\/]+$/.test(s)) return "";
+  if(/休|假|无|请假|旷/.test(s)) return "";
+  var n = Number(s);
+  if(isNaN(n) || n < 0) return null;
+  return String(n);
+}
+function wgRoleOf(txt){
+  var t = String(txt || "");
+  if(/生活老师|老师|导师|辅导员/.test(t)) return "teacher";
+  if(/队长|带队/.test(t)) return "leader";
+  return "other";
+}
+function wgParseSheet(arr, fallbackYm){
+  arr = arr || [];
+  var hIdx = -1, r, c;
+  for(r = 0; r < Math.min(arr.length, 15) && hIdx < 0; r++){
+    var row0 = arr[r] || [];
+    for(c = 0; c < row0.length; c++){
+      if(wgMatchHead(row0[c]) === "name"){ hIdx = r; break; }
+    }
+  }
+  if(hIdx < 0) return { err: "表头里没找到「姓名」列：第一行（或前几行）要有 姓名 / 名字 / 员工姓名 这样的列名" };
+  var head = arr[hIdx] || [];
+  var nxt = arr[hIdx + 1] || [];
+  var sub = null, subHit = 0;
+  for(c = 0; c < nxt.length; c++){
+    var sn = wgNormHead(nxt[c]);
+    if(sn === "白天" || sn === "夜间" || sn === "白班" || sn === "夜班" || sn === "白" || sn === "夜") subHit++;
+  }
+  if(subHit > 0) sub = nxt;
+  var cols = { name: -1, role: -1, phone: -1, coef: -1 };
+  var dayCols = [], ignored = [], seenIg = {};
+  var maxC = Math.max(head.length, sub ? sub.length : 0);
+  for(c = 0; c < maxC; c++){
+    var h1 = head[c], h2 = sub ? sub[c] : "";
+    var kind = wgMatchHead(h1);
+    if(kind){
+      if(cols[kind] < 0) cols[kind] = c;
+      else if(wgCell(h1)){ if(!seenIg[wgCell(h1)]){ seenIg[wgCell(h1)] = 1; ignored.push(wgCell(h1)); } }
+      continue;
+    }
+    var combo = (wgCell(h1) + " " + wgCell(h2)).trim();
+    var dh = wgDayHead(combo);
+    if(dh){ dayCols.push({ i: c, y: dh.y, m: dh.m, d: dh.d, kind: dh.kind, head: combo }); continue; }
+    var lab = wgCell(h1);
+    if(lab && !seenIg[lab]){ seenIg[lab] = 1; ignored.push(lab); }
+  }
+  var months = {}, years = {};
+  dayCols.forEach(function(x){ if(x.m) months[x.m] = 1; if(x.y) years[x.y] = 1; });
+  var mk = Object.keys(months), yk = Object.keys(years);
+  if(mk.length > 1) return { err: "表头里出现了多个月份（" + mk.join("、") + " 月），一次只能导入一个月的工资" };
+  if(yk.length > 1) return { err: "表头里出现了多个年份（" + yk.join("、") + "），一次只能导入一个月的工资" };
+  var fym = lvMonthOk(fallbackYm) ? fallbackYm : lvCurMonth();
+  var mm = mk.length ? Number(mk[0]) : Number(fym.slice(5, 7));
+  var yy = yk.length ? Number(yk[0]) : Number(fym.slice(0, 4));
+  var ym = yy + "-" + ("0" + mm).slice(-2);
+  var valid = {};
+  lvMonthDays(ym).forEach(function(d){ valid[d] = 1; });
+  var dayMap = {}, badCols = [];
+  dayCols.forEach(function(x){
+    var ds = ym + "-" + ("0" + x.d).slice(-2);
+    if(!valid[ds]){ badCols.push(x.head || (x.d + " 日")); return; }
+    if(!dayMap[ds]) dayMap[ds] = { d: -1, n: -1 };
+    if(dayMap[ds][x.kind] >= 0){ badCols.push((x.head || (x.d + " 日")) + "（重复）"); return; }
+    dayMap[ds][x.kind] = x.i;
+  });
+  if(dayCols.length && !Object.keys(dayMap).length){
+    return { err: "表头里有「白天 / 夜间」日期列，但没有一列落在 " + lvMonthLabel(ym) + " 里（日期写法例如 12/1 白天、12月1日 夜间）" };
+  }
+  var dayColsN = 0;
+  Object.keys(dayMap).forEach(function(ds){
+    if(dayMap[ds].d >= 0) dayColsN++;
+    if(dayMap[ds].n >= 0) dayColsN++;
+  });
+  var start = hIdx + 1 + (sub ? 1 : 0);
+  var people = [], seen = {}, dupNames = [], skipTotal = 0, badAmt = 0;
+  for(r = start; r < arr.length; r++){
+    var row = arr[r] || [];
+    var nm = wgCell(row[cols.name]);
+    if(!nm) continue;
+    var nmKey = nm.replace(/[\s\u3000]/g, "");
+    if(/^(合计|总计|小计|汇总|备注|说明)$/.test(nmKey)){ skipTotal++; continue; }
+    var roleTxt = cols.role >= 0 ? wgCell(row[cols.role]) : "";
+    var phone = cols.phone >= 0 ? wgCell(row[cols.phone]) : "";
+    var coef = cols.coef >= 0 ? wgCell(row[cols.coef]) : "";
+    var amt = {};
+    Object.keys(dayMap).forEach(function(ds){
+      var col = dayMap[ds], o = {};
+      ["d", "n"].forEach(function(k){
+        if(col[k] < 0) return;
+        var raw = row[col[k]];
+        var v = wgAmt(raw);
+        if(v === null){
+          if(wgCell(raw) !== "") badAmt++;
+          v = "";
+        }
+        o[k] = v;
+      });
+      amt[ds] = o;
+    });
+    if(seen[nm]){ if(dupNames.indexOf(nm) < 0) dupNames.push(nm); }
+    else seen[nm] = 1;
+    people.push({ name: nm, roleTxt: roleTxt, phone: phone, coef: coef, amt: amt });
+  }
+  if(!people.length) return { err: "表里没有读到人员（「姓名」列整列都是空的？）" };
+  return { ym: ym, cols: cols, dayMap: dayMap, dayColsN: dayColsN, dayCols: dayCols.length,
+    people: people, ignored: ignored, badCols: badCols, badAmt: badAmt, dupNames: dupNames, skipTotal: skipTotal };
+}
+function wgImportErr(fileName, msg){
+  modal({
+    title: "导入工资 Excel",
+    sub: esc(fileName || ""),
+    body: '<div class="note bad">' + esc(msg) + "</div>",
+    okText: "知道了",
+    onOk: modalClose
+  });
+}
+function wgImportFile(f){
+  var fr = new FileReader();
+  fr.onload = function(){
+    try{
+      var wb = XLSX.read(new Uint8Array(fr.result), { type: "array" });
+      var ws = wb.Sheets[wb.SheetNames[0]];
+      var arr = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: true, blankrows: true });
+      var P = wgParseSheet(arr, lvCurMonth());
+      P.fileName = f.name;
+      P.sheetName = wb.SheetNames[0];
+      if(P.err){ wgImportErr(f.name, P.err); return; }
+      wgImportPreview(P);
+    }catch(e){
+      wgImportErr(f.name, "这个文件读不了：" + (e && e.message ? e.message : "格式不支持") + "（建议用 Excel 另存为 .xlsx 再试）");
+    }
+  };
+  fr.onerror = function(){ wgImportErr(f.name, "文件读取出错，换一个再试"); };
+  fr.readAsArrayBuffer(f);
+}
+function wgImpRow(k, v){ return "<tr><th>" + esc(k) + "</th><td>" + v + "</td></tr>"; }
+function wgImportPreview(P){
+  var curYm = lvCurMonth();
+  var staff = lvStaffList(), byName = {};
+  staff.forEach(function(s){ byName[s.name] = s; });
+  var matched = [], added = [];
+  P.people.forEach(function(p){ (byName[p.name] ? matched : added).push(p); });
+  P.matched = matched; P.added = added;
+  var dayN = Object.keys(P.dayMap).length;
+  var colTxt = [];
+  if(P.cols.name >= 0) colTxt.push("姓名");
+  if(P.cols.role >= 0) colTxt.push("身份");
+  if(P.cols.phone >= 0) colTxt.push("联系方式");
+  if(P.cols.coef >= 0) colTxt.push("系数");
+  if(dayN) colTxt.push("每天工资 " + P.dayColsN + " 列（覆盖 " + dayN + " 天）");
+  var ignoredTxt = P.ignored.length
+    ? P.ignored.slice(0, 16).join("、") + (P.ignored.length > 16 ? " 等 " + P.ignored.length + " 列" : "")
+    : "没有";
+  var html = '<div class="wgi">' +
+    '<p class="sub" style="margin:0 0 10px">文件：<b>' + esc(P.fileName || "") + "</b> · 工作表：" + esc(P.sheetName || "第 1 张") + "</p>" +
+    '<div class="tblwrap"><table class="wgitb"><tbody>' +
+    wgImpRow("目标月份", esc(lvMonthLabel(P.ym)) + (P.ym !== curYm ? ' <em class="wgiem">（当前页面是 ' + esc(lvMonthLabel(curYm)) + "，导入后自动切到目标月份）</em>" : "")) +
+    wgImpRow("摘取的列", esc(colTxt.join(" / ") || "—")) +
+    wgImpRow("忽略的列（多余内容）", esc(ignoredTxt)) +
+    wgImpRow("人员", "表里 " + P.people.length + " 人：匹配系统名单 <b>" + matched.length + "</b> 人" +
+      (added.length ? "，<b>新增 " + added.length + "</b> 人（" + esc(added.slice(0, 8).map(function(x){ return x.name; }).join("、")) +
+        (added.length > 8 ? " 等" : "") + "；会加进工资表，身份按表里「身份」列，没有就归「其他」）" : "")) +
+    wgImpRow("工资格规则", dayN ? "表里有这一天的列就按表里写（空白 = 清空这一天这格）；表里没有的日期保持系统原值"
+      : "表里没有识别到每天的工资列，只导入人员 / 系数 / 联系方式") +
+    wgImpRow("联系方式 / 系数", (P.cols.phone >= 0 || P.cols.coef >= 0) ? "表里有值才覆盖，空白保留系统原值" : "表里没有这两列，保持系统原值") +
+    "</tbody></table></div>";
+  var warns = [];
+  if(P.badCols.length) warns.push("这些日期列不在当月或重复，已忽略：" + P.badCols.slice(0, 10).join("、") + (P.badCols.length > 10 ? " 等" : ""));
+  if(P.badAmt) warns.push("有 " + P.badAmt + " 个金额格不是数字（按空白处理）");
+  if(P.dupNames.length) warns.push("表里有重名：" + P.dupNames.slice(0, 8).join("、") + "（后面的行覆盖前面的）");
+  if(P.skipTotal) warns.push("已跳过 " + P.skipTotal + " 行合计 / 说明行");
+  if(warns.length) html += '<div class="note" style="margin-top:10px"><b>提醒</b><br>' + warns.map(esc).join("<br>") + "</div>";
+  html += '<p class="err" id="mErr"></p></div>';
+  modal({
+    title: "导入工资 Excel",
+    sub: "确认后写入系统（覆盖同一月份里表里出现的人与格）",
+    wide: true,
+    body: html,
+    okText: "确认导入",
+    onOk: function(btn){ wgImportCommit(P, btn); }
+  });
+}
+async function wgImportCommit(P, btn){
+  if(!can("wage.manage")){ modalErr("没有权限"); return; }
+  if(btn){ btn.disabled = true; btn.textContent = "导入中…"; }
+  var ym = P.ym, days = lvMonthDays(ym);
+  var now = new Date().toISOString();
+  var by = (auth.me && auth.me.name) || "管理员";
+  try{
+    await lvLoadStaff(true);
+    await lvLoadWages(true);
+    var staff = lvStaffList(), byName = {};
+    staff.forEach(function(s){ byName[s.name] = s; });
+    var map = lvWageMap(ym);
+    var stRows = [], wageRows = [], newCount = 0;
+    var dayKeys = Object.keys(P.dayMap);
+    P.people.forEach(function(p){
+      var s = byName[p.name];
+      var isNew = !s;
+      var role = s ? s.role : wgRoleOf(p.roleTxt);
+      var phone = p.phone !== "" ? p.phone : (s ? (s.phone || "") : "");
+      var coef = p.coef !== "" ? p.coef : (s ? (s.coef || "") : "");
+      if(isNew){
+        newCount++;
+        byName[p.name] = { key: p.name, name: p.name, role: role, roleName: lvRoleName(role), phone: phone, coef: coef };
+      }else{
+        s.phone = phone; s.coef = coef;
+      }
+      stRows.push({ id: p.name, name: p.name, role: role, phone: phone, coef: coef, updated_at: now, updated_by: by });
+      days.forEach(function(d){
+        var ex = map[p.name + "|" + d] || {};
+        var da = ex.day_amt == null ? "" : String(ex.day_amt);
+        var na = ex.night_amt == null ? "" : String(ex.night_amt);
+        if(P.dayMap[d]){
+          var o = p.amt[d] || {};
+          if(o.d !== undefined) da = o.d;
+          if(o.n !== undefined) na = o.n;
+        }
+        wageRows.push({
+          id: "wg-" + ym + "-" + p.name + "-" + d, period_id: PERIOD.id, month: ym,
+          staff_key: p.name, staff_name: p.name, role: role, phone: phone, day: d,
+          day_amt: da, night_amt: na, updated_at: now, updated_by: by
+        });
+      });
+    });
+    await TB("fy_staff").upsert(stRows, { onConflict: "id" });
+    if(wageRows.length) await TB("fy_wages").upsert(wageRows, { onConflict: "id" });
+    LV.wm = ym;
+    await lvLoadWages(true);
+    await lvLoadStaff(true);
+    await audit("wage.import", "工资表 " + ym + " · " + (P.fileName || ""),
+      { month: ym, matched: P.matched.length },
+      { month: ym, people: P.people.length, added: newCount, matched: P.matched.length,
+        days: dayKeys.length, rows: wageRows.length, ignoredCols: P.ignored.length, file: P.fileName || "" });
+    modalClose();
+    if(curTab === "wages") await renderWageAdmin();
+    toast("已导入 " + ym + " · " + P.people.length + " 人" + (newCount ? "（新增 " + newCount + " 人）" : ""), "ok");
+  }catch(e){
+    modalErr("导入失败：" + (e && e.message ? e.message : "网络异常"));
+    if(btn){ btn.disabled = false; btn.textContent = "确认导入"; }
   }
 }
 

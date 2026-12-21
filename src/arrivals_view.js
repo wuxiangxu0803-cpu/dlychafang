@@ -226,7 +226,7 @@ function tTabReload(kind){
     T.bind = bind;
     T.kids = DB.members.filter(function(m){ return String(m.teacher_name || "").trim() === bind; });
     T.rooms = roomsOfTeacher(bind);
-    if(kind === "wage") return lvLoadWages(true);
+    if(kind === "wage") return Promise.all([lvLoadWages(true), lvLoadStaff(true)]);
     if(kind === "pickup") return lvLoadPicks(true);
     if(kind === "rooms") return null;
     return lvLoadDeps(true);
