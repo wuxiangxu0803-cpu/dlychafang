@@ -12491,7 +12491,8 @@ function wgDayHead(text){
   var t = String(text == null ? "" : text).replace(/[\s\u3000]/g, "");
   if(!t) return null;
   var kind = "";
-  if(/夜/.test(t)) kind = "n";
+  /* 迭代 78：夜间列有的表写「晚上 / 晚班 / 晚」，以前只认「夜」，整列会被当多余列忽略 */
+  if(/夜|晚/.test(t)) kind = "n";
   else if(/白/.test(t)) kind = "d";
   if(!kind) return null;
   var y = 0, m = 0, d = 0, r;
