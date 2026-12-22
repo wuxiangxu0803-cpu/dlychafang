@@ -419,17 +419,20 @@ function renderLeader(){
   hot.sort(function(a, b){ return b.n - a.n; });
 
   var head = '<p class="lday">' + esc(LD.day) + " · 今晚按房间查，点孩子选状态" + "</p>";
+  /* 迭代 85：「昨晚 X 人有状况」标签可点，弹出昨天有状况的名单 + 状态 + 备注（不用再往下翻逐个找带「昨」的） */
+  var blocks = "";
   if(hot.length){
-    head = '<div class="lprev hot">' +
+    blocks += '<div class="lprev hot">' +
       '<span class="tag bad">连续有状况 ' + hot.length + " 人</span>" +
       '<span class="sub">' + hot.map(function(x){
         return esc(x.m.name) + " 已 " + x.n + " 天";
-      }).join("、") + "，今晚重点看</span></div>" + head;
-  }else if(pvN){
-    head = '<div class="lprev"><span class="tag warn">昨晚 ' + pvN + " 人有状况</span>" +
-      '<span class="sub">名字后面带「昨」的，今天先看这几个</span></div>' + head;
+      }).join("、") + "，今晚重点看</span></div>";
   }
-  var html = head;
+  if(pvN){
+    blocks += '<div class="lprev"><span class="tag warn tap" data-pvbad="1" role="button" tabindex="0" title="点这里看昨天哪些人有状况、什么情况">昨晚 ' + pvN + " 人有状况 ›</span>" +
+      '<span class="sub">' + (hot.length ? "点左边标签看昨天谁有状况、什么情况" : "名字后面带「昨」的，今天先看这几个 · 点标签看昨天明细") + "</span></div>";
+  }
+  var html = blocks + head;
   LD.rooms.forEach(function(r){
     var isNS = isNoStayRoom(r.no) || isNsRoomKey(r.key);
     var done = 0, bad = 0;
@@ -891,10 +894,11 @@ function wireLeaderBody(){
   /* 两个 tab 共用一个容器，每次渲染都重绑，不能只绑一次 */
   box.onclick = function(e){
     var t = e.target;
-    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-kid") || t.getAttribute("data-all") || t.getAttribute("data-issue") || t.getAttribute("data-roomiss")))){
+    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-kid") || t.getAttribute("data-all") || t.getAttribute("data-issue") || t.getAttribute("data-roomiss") || t.getAttribute("data-pvbad")))){
       t = t.parentNode;
     }
     if(!t || t === box) return;
+    if(t.getAttribute("data-pvbad")) return openPrevBadSheet();
     var ri = t.getAttribute("data-roomiss");
     if(ri) return openRoomIssues(ri, t.getAttribute("data-isscope") || "today");
     var kid = t.getAttribute("data-kid");
@@ -1138,6 +1142,51 @@ function renderIssueSheet(){
     b.onclick = function(){ s.kind = b.getAttribute("data-kind"); renderIssueSheet(); };
   });
   if($("issSave")) $("issSave").onclick = saveIssue;
+}
+
+/* 迭代 85：昨晚有状况名单弹层——点顶部「昨晚 X 人有状况」标签弹出。
+   列出昨天（LD.prevDay）所有异常孩子：姓名 / 状态 / 连续天数 / 房间 / 备注 / 登记人与时间；
+   按房间顺序排；点一行直接打开这个孩子的登记弹层（接着登记今晚）。 */
+function openPrevBadSheet(){
+  var box = $("sheet");
+  if(!box) return;
+  var list = [];
+  LD.kids.forEach(function(m){ if(isBadCheck(LD.prev[m.id])) list.push(m); });
+  list = ldSortKids(list);
+  var dayTxt = LD.prevDay ? String(LD.prevDay).slice(5).replace("-", "/") : "昨晚";
+  var rows = list.map(function(m){
+    var p = LD.prev[m.id];
+    var sk = streakDays(m.id, LD.day, LD.hist);
+    var tc = stToneTag(stTone(p.status));
+    return '<div class="pvrow tap" data-pvkid="' + esc(m.id) + '" role="button" tabindex="0">' +
+      '<div class="pvr-h"><b>' + esc(m.name) + "</b>" +
+        '<span class="tag' + (tc ? " " + tc : "") + '">' + esc(lstatName(p.status)) + "</span>" +
+        (sk >= 2 ? '<span class="pv streak ' + streakLv(sk) + '">连' + sk + "天</span>" : "") +
+        '<span class="pvr-room">' + esc(roomDisplay(m.room_no, m.house)) + "</span></div>" +
+      '<div class="pvr-n' + (p.note ? "" : " none") + '">' + (p.note ? esc(p.note) : "没写备注") + "</div>" +
+      '<div class="pvr-by">' + esc(p.by_name || "—") + " 登记" + (p.at_time ? " · " + esc(hhmm(p.at_time)) : "") + "</div>" +
+      "</div>";
+  }).join("");
+  if(!rows) rows = '<p class="hint" style="margin:8px 0">昨天没有异常记录。</p>';
+  box.innerHTML = '<div class="sheetbox"><div class="shhead"><div><b>昨晚有状况 · ' + list.length + " 人</b>" +
+    '<em class="shsub">' + esc(dayTxt) + " 晚 · 点一行可登记这个孩子今晚的情况</em></div>" +
+    '<button class="lk" id="shClose">关闭</button></div>' +
+    '<div class="pvlist">' + rows + "</div>" +
+    '<p class="hint" style="margin:10px 0 0">这里只列昨天报过异常的孩子（无状况的不列）。' +
+      "点一行打开这个孩子，可直接登记今晚状态；不点关闭就行。</p>" +
+    '<div class="mfoot"><button class="btn" id="shCancel">关闭</button></div></div>';
+  box.classList.remove("hidden");
+  box.onclick = function(e){
+    if(e.target === box) return closeSheet();
+    var t = e.target;
+    while(t && t !== box && !(t.getAttribute && t.getAttribute("data-pvkid"))) t = t.parentNode;
+    if(t && t !== box){
+      var mid = t.getAttribute("data-pvkid");
+      if(mid && LD.byId[mid]) openKid(mid);
+    }
+  };
+  if($("shClose")) $("shClose").onclick = closeSheet;
+  if($("shCancel")) $("shCancel").onclick = closeSheet;
 }
 
 /* 查看某房间的问题明细：key = 楼阁|房号；scope = today / prev */
