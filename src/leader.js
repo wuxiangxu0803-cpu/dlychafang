@@ -1156,12 +1156,13 @@ function openPrevBadSheet(){
   var dayTxt = LD.prevDay ? String(LD.prevDay).slice(5).replace("-", "/") : "昨晚";
   var rows = list.map(function(m){
     var p = LD.prev[m.id];
-    var sk = streakDays(m.id, LD.day, LD.hist);
+    /* 迭代 86：连续天数以「昨晚」为基准往前数（不跟着今晚登记变），今晚已登记正常也照样显示「连N天」 */
+    var sk = streakDays(m.id, LD.prevDay || LD.day, LD.hist);
     var tc = stToneTag(stTone(p.status));
     return '<div class="pvrow tap" data-pvkid="' + esc(m.id) + '" role="button" tabindex="0">' +
       '<div class="pvr-h"><b>' + esc(m.name) + "</b>" +
         '<span class="tag' + (tc ? " " + tc : "") + '">' + esc(lstatName(p.status)) + "</span>" +
-        (sk >= 2 ? '<span class="pv streak ' + streakLv(sk) + '">连' + sk + "天</span>" : "") +
+        (sk >= 2 ? '<span class="pv streak ' + streakLv(sk) + '" title="连续 ' + sk + ' 天有状况（到昨晚为止）">连' + sk + "天</span>" : "") +
         '<span class="pvr-room">' + esc(roomDisplay(m.room_no, m.house)) + "</span></div>" +
       '<div class="pvr-n' + (p.note ? "" : " none") + '">' + (p.note ? esc(p.note) : "没写备注") + "</div>" +
       '<div class="pvr-by">' + esc(p.by_name || "—") + " 登记" + (p.at_time ? " · " + esc(hhmm(p.at_time)) : "") + "</div>" +
