@@ -551,6 +551,13 @@ function ksResHtml(scope){
     var ctel = cp.replace(/[^0-9+]/g, "");
     var tp = String(tqAttr(m, "teacher_phone") || "").trim();
     var tel = tp.replace(/[^0-9+]/g, "");
+    /* 迭代 84：结果卡片补 证件号 / 营种 / 监护人姓名 / 营员手机号（手机号同样可点拨号） */
+    var idNo = String(tqAttr(m, "id_no") || "").trim();
+    var idType = String(tqAttr(m, "id_type") || "").trim();
+    var campType = String(tqAttr(m, "camp_type") || "").trim();
+    var guardian = String(tqAttr(m, "guardian") || "").trim();
+    var kp = String(tqAttr(m, "kid_phone") || "").trim();
+    var ktel = kp.replace(/[^0-9+]/g, "");
     var sa = [];
     if(m.gender) sa.push(String(m.gender));
     if(m.age != null && m.age !== "") sa.push(m.age + " 岁");
@@ -568,6 +575,10 @@ function ksResHtml(scope){
           (cp ? (ctel ? ' <a class="kstel" href="tel:' + esc(ctel) + '">' + esc(cp) + '</a>' : ' <span class="kstel">' + esc(cp) + '</span>') : "") +
         '</span></div>' +
         '<div class="ksc-i"><em>队长</em><span>' + (m.leader_name ? esc(m.leader_name) : "—") + '</span></div>' +
+        '<div class="ksc-i ksc-w"><em>营种</em><span>' + (campType ? esc(campType) : "—") + '</span></div>' +
+        '<div class="ksc-i"><em>监护人</em><span>' + (guardian ? esc(guardian) : "—") + '</span></div>' +
+        '<div class="ksc-i"><em>营员手机</em><span>' + (kp ? (ktel ? '<a class="kstel" href="tel:' + esc(ktel) + '">' + esc(kp) + '</a>' : '<span class="kstel">' + esc(kp) + '</span>') : "—") + '</span></div>' +
+        '<div class="ksc-i ksc-w"><em>证件号</em><span>' + (idNo ? (idType ? '<span class="ksc-tag">' + esc(idType) + '</span>' : "") + esc(idNo) : "—") + '</span></div>' +
       '</div>' +
     '</div>';
   });

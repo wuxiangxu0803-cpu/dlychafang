@@ -949,6 +949,9 @@ tr.grp:hover td{background:#F1F5FD}
 .ksc-i span{color:var(--ink);min-width:0;overflow-wrap:anywhere}
 .kstel{color:var(--brand);font-weight:600;text-decoration:none;white-space:nowrap}
 a.kstel:hover{text-decoration:underline}
+/* 迭代 84：查询卡片新增 营种 / 监护人 / 营员手机 / 证件号；营种与证件号整行铺开，证件号前带证件类型小标 */
+.ksc-w{grid-column:1 / -1}
+.ksc-tag{display:inline-block;margin-right:6px;padding:0 6px;border-radius:4px;background:var(--bg);color:var(--sub);font-size:11px;line-height:1.6;font-weight:600;vertical-align:1px;white-space:nowrap}
 @media(max-width:640px){
   .ksgrid{gap:8px 10px}
   .ksf input{height:42px;font-size:16px}
