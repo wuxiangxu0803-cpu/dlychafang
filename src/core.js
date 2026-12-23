@@ -138,7 +138,9 @@ var ST_DEFAULT_STATUSES = [
   { id: "ok",   name: "无状况",   tone: "ok",     bad: false, sort: 10 },
   { id: "sick", name: "身体不适", tone: "danger", bad: true,  sort: 20 },
   { id: "mood", name: "情绪不佳", tone: "warn",   bad: true,  sort: 30 },
-  { id: "away", name: "不在房间", tone: "muted",  bad: true,  sort: 40 }
+  { id: "away", name: "不在房间", tone: "muted",  bad: true,  sort: 40 },
+  /* 迭代 89：离营（孩子已离开营地，不是异常，不算进「有状况 / 连续有状况」；用蓝色，和前面几个区分） */
+  { id: "left", name: "离营",     tone: "info",   bad: false, sort: 60 }
 ];
 var ST_DEFAULT_NOTES = [
   { id: "nt-fever", status_id: "sick", text: "发烧",     sort: 10 },

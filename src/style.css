@@ -265,6 +265,8 @@ table td .btn.sm{height:28px;padding:0 10px}
 .sts button.on.mood{border-color:var(--warn);background:var(--warn-soft);color:var(--warn)}
 .sts button.on.away{border-color:#8A94A6;background:#EEF1F7;color:#4A5265}
 .sts button.on.ok{border-color:var(--ok);background:var(--ok-soft);color:var(--ok)}
+/* 迭代 89：查房状态按钮多了一个（离营），单数时最后一个占满整行，不孤零零挂在左边 */
+.sts-kid button:last-child:nth-child(odd){grid-column:1 / -1}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
 .chips button{height:30px;padding:0 11px;border-radius:16px;border:1px solid var(--line);background:#fff;color:var(--sub);font-size:12.5px;cursor:pointer}
 .chips button:active{background:var(--brand-soft);border-color:var(--brand);color:var(--brand)}
@@ -473,6 +475,7 @@ tr.drow td:first-child{position:relative}
 .sts button.on.t-muted{border-color:#8A94A6;background:#EEF1F7;color:#4A5265}
 .lkid .pv.t-danger{background:var(--danger-soft);color:var(--danger)}
 .lkid .pv.t-ok{background:var(--ok-soft);color:var(--ok)}
+.lkid .pv.t-info{background:var(--brand-soft);color:var(--brand)}
 /* 后台「状态与提示词」 */
 .sttbl td,.sttbl th{vertical-align:middle}
 .sttbl .ord{color:var(--faint);font-variant-numeric:tabular-nums;width:34px}

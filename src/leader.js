@@ -985,7 +985,7 @@ function renderKidSheet(){
   box.innerHTML = '<div class="sheetbox">' +
     '<div class="shhead"><div><b>' + head + "</b></div>" +
     '<button class="lk" id="shClose">关闭</button></div>' + extra +
-    '<div class="sts">' + stActive().map(function(x){
+    '<div class="sts sts-kid">' + stActive().map(function(x){
       return '<button data-st="' + esc(x.id) + '"' + (s.status === x.id ? ' class="on t-' + esc(x.tone) + '"' : "") + ">" + esc(x.name) + "</button>";
     }).join("") + "</div>" +
     '<label class="fld"><span>备注（可空）</span><input id="shNote" value="' + esc(s.note) + '" placeholder="例如：38.2 度，已通知家长"></label>' +

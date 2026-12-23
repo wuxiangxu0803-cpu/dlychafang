@@ -273,6 +273,8 @@ table td .btn.sm{height:28px;padding:0 10px}
 .sts button.on.mood{border-color:var(--warn);background:var(--warn-soft);color:var(--warn)}
 .sts button.on.away{border-color:#8A94A6;background:#EEF1F7;color:#4A5265}
 .sts button.on.ok{border-color:var(--ok);background:var(--ok-soft);color:var(--ok)}
+/* 迭代 89：查房状态按钮多了一个（离营），单数时最后一个占满整行，不孤零零挂在左边 */
+.sts-kid button:last-child:nth-child(odd){grid-column:1 / -1}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
 .chips button{height:30px;padding:0 11px;border-radius:16px;border:1px solid var(--line);background:#fff;color:var(--sub);font-size:12.5px;cursor:pointer}
 .chips button:active{background:var(--brand-soft);border-color:var(--brand);color:var(--brand)}
@@ -481,6 +483,7 @@ tr.drow td:first-child{position:relative}
 .sts button.on.t-muted{border-color:#8A94A6;background:#EEF1F7;color:#4A5265}
 .lkid .pv.t-danger{background:var(--danger-soft);color:var(--danger)}
 .lkid .pv.t-ok{background:var(--ok-soft);color:var(--ok)}
+.lkid .pv.t-info{background:var(--brand-soft);color:var(--brand)}
 /* 后台「状态与提示词」 */
 .sttbl td,.sttbl th{vertical-align:middle}
 .sttbl .ord{color:var(--faint);font-variant-numeric:tabular-nums;width:34px}
@@ -1288,7 +1291,9 @@ var ST_DEFAULT_STATUSES = [
   { id: "ok",   name: "无状况",   tone: "ok",     bad: false, sort: 10 },
   { id: "sick", name: "身体不适", tone: "danger", bad: true,  sort: 20 },
   { id: "mood", name: "情绪不佳", tone: "warn",   bad: true,  sort: 30 },
-  { id: "away", name: "不在房间", tone: "muted",  bad: true,  sort: 40 }
+  { id: "away", name: "不在房间", tone: "muted",  bad: true,  sort: 40 },
+  /* 迭代 89：离营（孩子已离开营地，不是异常，不算进「有状况 / 连续有状况」；用蓝色，和前面几个区分） */
+  { id: "left", name: "离营",     tone: "info",   bad: false, sort: 60 }
 ];
 var ST_DEFAULT_NOTES = [
   { id: "nt-fever", status_id: "sick", text: "发烧",     sort: 10 },
@@ -5194,7 +5199,7 @@ function viewStatuses(){
       '<label style="display:flex;align-items:center;gap:5px;font-size:13px;color:var(--sub)"><input type="checkbox" id="nsBad" checked> 算异常</label>' +
       '<button class="btn sm" id="nsAdd">＋ 新增状态</button>' +
     "</div>" +
-    '<p class="hint">新加的状态排在最后，队长手机上一分钟内自动出现。内置 4 个状态不能删，不想用可以「停用」；「无状况」是默认正常状态，不能停用、也不算异常。</p>' +
+    '<p class="hint">新加的状态排在最后，队长手机上一分钟内自动出现。内置 5 个状态不能删，不想用可以「停用」；「无状况」是默认正常状态，不能停用、也不算异常。</p>' +
   "</div>";
 
   /* ---- 备注提示词：按状态分组 ---- */
@@ -7564,7 +7569,7 @@ function renderKidSheet(){
   box.innerHTML = '<div class="sheetbox">' +
     '<div class="shhead"><div><b>' + head + "</b></div>" +
     '<button class="lk" id="shClose">关闭</button></div>' + extra +
-    '<div class="sts">' + stActive().map(function(x){
+    '<div class="sts sts-kid">' + stActive().map(function(x){
       return '<button data-st="' + esc(x.id) + '"' + (s.status === x.id ? ' class="on t-' + esc(x.tone) + '"' : "") + ">" + esc(x.name) + "</button>";
     }).join("") + "</div>" +
     '<label class="fld"><span>备注（可空）</span><input id="shNote" value="' + esc(s.note) + '" placeholder="例如：38.2 度，已通知家长"></label>' +
@@ -10030,7 +10035,11 @@ function dStat(n, label, warn){
   return '<div><b' + (warn ? ' class="warn"' : "") + ">" + n + "</b>" + esc(label) + "</div>";
 }
 function dStTag(statusId, st){
-  var k = !statusId ? "" : (!stBad(statusId) ? "ok" : (stTone(statusId) === "danger" ? "bad" : "warn"));
+  if(!statusId) return '<span class="tag">' + st + "</span>";
+  /* 迭代 89：不算异常的状态（如「离营」）按自己的 tone 配色，不再一律当绿色「正常」 */
+  var tone = stTone(statusId), k;
+  if(!stBad(statusId)) k = tone === "ok" ? "ok" : (stToneTag(tone) || "ok");
+  else k = tone === "danger" ? "bad" : "warn";
   return '<span class="tag' + (k ? " " + k : "") + '">' + st + "</span>";
 }
 function kidLine(m){

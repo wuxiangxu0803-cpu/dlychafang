@@ -803,7 +803,11 @@ function dStat(n, label, warn){
   return '<div><b' + (warn ? ' class="warn"' : "") + ">" + n + "</b>" + esc(label) + "</div>";
 }
 function dStTag(statusId, st){
-  var k = !statusId ? "" : (!stBad(statusId) ? "ok" : (stTone(statusId) === "danger" ? "bad" : "warn"));
+  if(!statusId) return '<span class="tag">' + st + "</span>";
+  /* 迭代 89：不算异常的状态（如「离营」）按自己的 tone 配色，不再一律当绿色「正常」 */
+  var tone = stTone(statusId), k;
+  if(!stBad(statusId)) k = tone === "ok" ? "ok" : (stToneTag(tone) || "ok");
+  else k = tone === "danger" ? "bad" : "warn";
   return '<span class="tag' + (k ? " " + k : "") + '">' + st + "</span>";
 }
 function kidLine(m){

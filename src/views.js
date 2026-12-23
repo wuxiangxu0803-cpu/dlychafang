@@ -2395,7 +2395,7 @@ function viewStatuses(){
       '<label style="display:flex;align-items:center;gap:5px;font-size:13px;color:var(--sub)"><input type="checkbox" id="nsBad" checked> 算异常</label>' +
       '<button class="btn sm" id="nsAdd">＋ 新增状态</button>' +
     "</div>" +
-    '<p class="hint">新加的状态排在最后，队长手机上一分钟内自动出现。内置 4 个状态不能删，不想用可以「停用」；「无状况」是默认正常状态，不能停用、也不算异常。</p>' +
+    '<p class="hint">新加的状态排在最后，队长手机上一分钟内自动出现。内置 5 个状态不能删，不想用可以「停用」；「无状况」是默认正常状态，不能停用、也不算异常。</p>' +
   "</div>";
 
   /* ---- 备注提示词：按状态分组 ---- */
