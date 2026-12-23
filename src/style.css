@@ -394,6 +394,13 @@ tr.ldrow td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
 .pvr-n{margin-top:4px;font-size:13px;color:var(--ink);line-height:1.55;word-break:break-word}
 .pvr-n.none{color:var(--faint)}
 .pvr-by{margin-top:3px;font-size:11.5px;color:var(--faint)}
+/* 迭代 87：连续有状况弹层——每人下面的逐日明细（日期 / 状态 / 备注 / 登记人时间） */
+.pvr-days{margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--bg);display:flex;flex-direction:column;gap:5px}
+.pvr-day{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;font-size:12.5px;line-height:1.5}
+.pvr-day em{flex:0 0 auto;font-style:normal;font-weight:600;color:var(--sub);font-size:11.5px;font-variant-numeric:tabular-nums}
+.pvr-note{flex:1 1 auto;min-width:0;color:var(--ink);word-break:break-word}
+.pvr-note.none{color:var(--faint)}
+.pvr-who{flex:0 0 auto;font-size:11px;color:var(--faint);white-space:nowrap}
 
 /* ---------- 连续多天有状况（后台 + 队长端） ---------- */
 .streakcard{border-color:#F0C9C4}

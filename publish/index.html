@@ -402,6 +402,13 @@ tr.ldrow td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
 .pvr-n{margin-top:4px;font-size:13px;color:var(--ink);line-height:1.55;word-break:break-word}
 .pvr-n.none{color:var(--faint)}
 .pvr-by{margin-top:3px;font-size:11.5px;color:var(--faint)}
+/* 迭代 87：连续有状况弹层——每人下面的逐日明细（日期 / 状态 / 备注 / 登记人时间） */
+.pvr-days{margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--bg);display:flex;flex-direction:column;gap:5px}
+.pvr-day{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;font-size:12.5px;line-height:1.5}
+.pvr-day em{flex:0 0 auto;font-style:normal;font-weight:600;color:var(--sub);font-size:11.5px;font-variant-numeric:tabular-nums}
+.pvr-note{flex:1 1 auto;min-width:0;color:var(--ink);word-break:break-word}
+.pvr-note.none{color:var(--faint)}
+.pvr-who{flex:0 0 auto;font-size:11px;color:var(--faint);white-space:nowrap}
 
 /* ---------- 连续多天有状况（后台 + 队长端） ---------- */
 .streakcard{border-color:#F0C9C4}
@@ -6915,11 +6922,12 @@ function renderLeader(){
   /* 迭代 85：「昨晚 X 人有状况」标签可点，弹出昨天有状况的名单 + 状态 + 备注（不用再往下翻逐个找带「昨」的） */
   var blocks = "";
   if(hot.length){
+    /* 迭代 87：「连续有状况 X 人」标签可点，弹出连续 2 天以上异常的孩子名单 + 每天状态/备注 */
     blocks += '<div class="lprev hot">' +
-      '<span class="tag bad">连续有状况 ' + hot.length + " 人</span>" +
+      '<span class="tag bad tap" data-hotbad="1" role="button" tabindex="0" title="点这里看连续有状况的是谁、每天什么情况">连续有状况 ' + hot.length + " 人 ›</span>" +
       '<span class="sub">' + hot.map(function(x){
         return esc(x.m.name) + " 已 " + x.n + " 天";
-      }).join("、") + "，今晚重点看</span></div>";
+      }).join("、") + "，今晚重点看 · 点标签看每天情况</span></div>";
   }
   if(pvN){
     blocks += '<div class="lprev"><span class="tag warn tap" data-pvbad="1" role="button" tabindex="0" title="点这里看昨天哪些人有状况、什么情况">昨晚 ' + pvN + " 人有状况 ›</span>" +
@@ -7387,10 +7395,11 @@ function wireLeaderBody(){
   /* 两个 tab 共用一个容器，每次渲染都重绑，不能只绑一次 */
   box.onclick = function(e){
     var t = e.target;
-    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-kid") || t.getAttribute("data-all") || t.getAttribute("data-issue") || t.getAttribute("data-roomiss") || t.getAttribute("data-pvbad")))){
+    while(t && t !== box && !(t.getAttribute && (t.getAttribute("data-kid") || t.getAttribute("data-all") || t.getAttribute("data-issue") || t.getAttribute("data-roomiss") || t.getAttribute("data-pvbad") || t.getAttribute("data-hotbad")))){
       t = t.parentNode;
     }
     if(!t || t === box) return;
+    if(t.getAttribute("data-hotbad")) return openHotSheet();
     if(t.getAttribute("data-pvbad")) return openPrevBadSheet();
     var ri = t.getAttribute("data-roomiss");
     if(ri) return openRoomIssues(ri, t.getAttribute("data-isscope") || "today");
@@ -7635,6 +7644,66 @@ function renderIssueSheet(){
     b.onclick = function(){ s.kind = b.getAttribute("data-kind"); renderIssueSheet(); };
   });
   if($("issSave")) $("issSave").onclick = saveIssue;
+}
+
+/* 迭代 87：连续有状况名单弹层——点顶部「连续有状况 X 人」标签弹出。
+   与顶部标签同一口径（streakDays(m.id, LD.day, LD.hist) >= 2，含今晚已登记）；
+   按连续天数从多到少排，每人列出这条连续链上每一天的 日期 / 状态 / 备注 / 登记人与时间；
+   点一行直接打开这个孩子的登记弹层（接着登记今晚）。 */
+function openHotSheet(){
+  var box = $("sheet");
+  if(!box) return;
+  var list = [];
+  LD.kids.forEach(function(m){
+    var sk = streakDays(m.id, LD.day, LD.hist);
+    if(sk >= 2) list.push({ m: m, n: sk });
+  });
+  list.sort(function(a, b){
+    return b.n - a.n || String(roomDisplay(a.m.room_no, a.m.house)).localeCompare(String(roomDisplay(b.m.room_no, b.m.house)));
+  });
+  var rows = list.map(function(x){
+    var m = x.m, sk = x.n;
+    var dd = LD.day;
+    if(!(LD.hist[dd] && LD.hist[dd][m.id])) dd = dShift(dd, -1);
+    var days = [];
+    for(var i = 0; i < sk; i++){
+      var r = LD.hist[dd] && LD.hist[dd][m.id];
+      if(r){
+        var tc = stToneTag(stTone(r.status));
+        days.push('<div class="pvr-day"><em>' + esc(String(dd).slice(5).replace("-", "/")) + "</em>" +
+          '<span class="tag' + (tc ? " " + tc : "") + '">' + esc(lstatName(r.status)) + "</span>" +
+          '<span class="pvr-note' + (r.note ? "" : " none") + '">' + (r.note ? esc(r.note) : "没写备注") + "</span>" +
+          '<span class="pvr-who">' + esc(r.by_name || "—") + (r.at_time ? " " + esc(hhmm(r.at_time)) : "") + "</span></div>");
+      }
+      dd = dShift(dd, -1);
+    }
+    return '<div class="pvrow tap" data-pvkid="' + esc(m.id) + '" role="button" tabindex="0">' +
+      '<div class="pvr-h"><b>' + esc(m.name) + "</b>" +
+        '<span class="pv streak ' + streakLv(sk) + '" title="连续 ' + sk + " 天有状况（到" + (LD.hist[LD.day] && LD.hist[LD.day][m.id] ? "今晚" : "昨晚") + '为止）">连' + sk + "天</span>" +
+        '<span class="pvr-room">' + esc(roomDisplay(m.room_no, m.house)) + "</span></div>" +
+      '<div class="pvr-days">' + days.join("") + "</div>" +
+      "</div>";
+  }).join("");
+  if(!rows) rows = '<p class="hint" style="margin:8px 0">目前没有连续有状况的孩子。</p>';
+  box.innerHTML = '<div class="sheetbox"><div class="shhead"><div><b>连续有状况 · ' + list.length + " 人</b>" +
+    '<em class="shsub">截至 ' + esc(String(LD.day).slice(5).replace("-", "/")) + " · 连续 2 天及以上 · 点一行可登记今晚情况</em></div>" +
+    '<button class="lk" id="shClose">关闭</button></div>' +
+    '<div class="pvlist">' + rows + "</div>" +
+    '<p class="hint" style="margin:10px 0 0">这里只列连续 2 天及以上有状况的孩子（按连续天数从多到少排）；' +
+      "点一行打开这个孩子，可直接登记今晚状态；不点关闭就行。</p>" +
+    '<div class="mfoot"><button class="btn" id="shCancel">关闭</button></div></div>';
+  box.classList.remove("hidden");
+  box.onclick = function(e){
+    if(e.target === box) return closeSheet();
+    var t = e.target;
+    while(t && t !== box && !(t.getAttribute && t.getAttribute("data-pvkid"))) t = t.parentNode;
+    if(t && t !== box){
+      var mid = t.getAttribute("data-pvkid");
+      if(mid && LD.byId[mid]) openKid(mid);
+    }
+  };
+  if($("shClose")) $("shClose").onclick = closeSheet;
+  if($("shCancel")) $("shCancel").onclick = closeSheet;
 }
 
 /* 迭代 85：昨晚有状况名单弹层——点顶部「昨晚 X 人有状况」标签弹出。
