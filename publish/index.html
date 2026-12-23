@@ -59,6 +59,11 @@ button,input,select{font-family:inherit;font-size:14px}
 .side .me{padding:18px 16px 14px;border-bottom:1px solid var(--line2)}
 .side .me b{display:block;font-size:15px;font-weight:600}
 .side .me em{display:block;font-style:normal;font-size:12px;color:var(--sub);margin-top:3px}
+/* 迭代 88：admin 侧栏「管理 / 队长」视图切换 */
+.amode{display:flex;gap:4px;padding:10px 12px 4px}
+.amode button{flex:1;height:30px;padding:0;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--sub);font-size:12.5px;cursor:pointer}
+.amode button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600;cursor:default}
+.amode button:not(.on):hover{border-color:var(--brand);color:var(--brand);background:var(--brand-soft)}
 .side nav{padding:8px;overflow:auto;flex:1;scrollbar-width:thin;scrollbar-color:#DCE3EF transparent}
 .side nav::-webkit-scrollbar{width:6px}
 .side nav::-webkit-scrollbar-thumb{background:#DCE3EF;border-radius:3px}
@@ -227,6 +232,7 @@ table td .btn.sm{height:28px;padding:0 10px}
 .ltop{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .lwho b{font-size:16px;font-weight:600;letter-spacing:.01em}
 .lwho em{font-style:normal;font-size:11.5px;color:var(--sub);margin-left:5px}
+#ldToAdmin{margin-left:auto}
 .lrow{display:flex;align-items:center;gap:10px;margin-top:9px}
 .lcnt{font-size:12.5px;color:var(--sub);flex:0 0 auto;font-variant-numeric:tabular-nums}
 .lbar{flex:1;height:6px;border-radius:4px;background:var(--line2);overflow:hidden}
@@ -354,6 +360,8 @@ tr.ldrow td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
   .side .me{padding:10px 4px 8px;text-align:center}
   .side .me b{font-size:12.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .side .me em{font-size:10.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .amode{padding:6px 4px 2px;gap:2px}
+  .amode button{height:26px;font-size:10.5px;border-radius:6px}
   .side nav{padding:4px;scrollbar-width:none}
   .side nav::-webkit-scrollbar{width:0}
   .navg{margin-top:2px}
@@ -1039,6 +1047,10 @@ a.kstel:hover{text-decoration:underline}
   <div class="shell">
     <aside class="side">
       <div class="me"><b id="sWho">—</b><em id="sRole">—</em></div>
+      <div class="amode" id="adminMode" style="display:none">
+        <button type="button" data-amode="admin" class="on">管理</button>
+        <button type="button" data-amode="leader">队长</button>
+      </div>
       <nav id="sNav"></nav>
       <div class="foot"><button class="btn ghost" id="sLogout">退出登录</button></div>
     </aside>
@@ -1054,6 +1066,7 @@ a.kstel:hover{text-decoration:underline}
     <header class="lhead">
       <div class="ltop">
         <div class="lwho"><b id="ldWho">—</b><em id="ldSub">—</em></div>
+        <button class="lk" id="ldToAdmin" style="display:none">管理</button>
         <button class="lk" id="ldLogout">退出</button>
       </div>
       <div class="seg" id="ldSeg">
@@ -1190,6 +1203,8 @@ var PERIOD = { id: "26-2", label: "26-2 期", start: "2026-12-13", end: "2026-12
 var PERIODS = [];
 var VIEW_KEY = "fy_view_period";
 var VIEW_TAB = "fy_view_tab";
+/* 迭代 88：admin 账号的「管理 / 队长」两种视图，记住上次选的（只对 admin 生效） */
+var ADMIN_MODE_KEY = "fy_admin_mode";
 /* 往期存档只读时，这些功能点一律不给 —— 数据一条不删，只是不能再改 */
 var RO_BLOCK = {
   "roster.import": 1, "room.assign": 1, "transfer.manage": 1,
@@ -1929,7 +1944,7 @@ async function enter(acc, perms, fresh){
   try{
     if(typeof LD !== "undefined"){
       if(LD.timer) clearTimeout(LD.timer);
-      LD.ready = false; LD.timer = null;
+      LD.ready = false; LD.timer = null; LD.all = false;
       LD.kids = []; LD.rooms = []; LD.checks = {}; LD.byId = {}; LD.issues = {};
       LD.sel = null; LD.selRoom = null; LD.syncTxt = "正在读取…";
     }
@@ -1955,8 +1970,42 @@ async function enter(acc, perms, fresh){
 }
 function logout(){
   clearSess();
+  try{ localStorage.removeItem(ADMIN_MODE_KEY); }catch(e){}
   auth.me = null; auth.role = ""; auth.perms = [];
   location.reload();
+}
+
+/* ---------- 迭代 88：admin 的「管理 / 队长」视图切换 ----------
+   admin 点「队长」→ 进队长端（手机页面），但不过滤队长：看到本期全部孩子，相当于「所有人的队长」；
+   点「管理」/队长页顶部的「管理」→ 回到后台。只有 role=admin 才认这个开关，其他账号不受影响。 */
+function adminLeaderMode(){
+  if(!auth.me || auth.role !== "admin") return false;
+  try{ return localStorage.getItem(ADMIN_MODE_KEY) === "leader"; }catch(e){ return false; }
+}
+function setAdminMode(m){
+  try{
+    if(m === "leader") localStorage.setItem(ADMIN_MODE_KEY, "leader");
+    else localStorage.removeItem(ADMIN_MODE_KEY);
+  }catch(e){}
+  /* 切视图时清掉队长端临时状态（名单 / 轮询 / 弹层），避免沿用上一轮 */
+  try{
+    if(typeof LD !== "undefined"){
+      if(LD.timer) clearTimeout(LD.timer);
+      LD.ready = false; LD.timer = null; LD.all = false;
+      LD.kids = []; LD.rooms = []; LD.checks = {}; LD.byId = {}; LD.issues = {};
+      LD.sel = null; LD.selRoom = null; LD.syncTxt = "正在读取…";
+    }
+  }catch(e){}
+  /* 队长端只看进行中的那一期：后台停在往期存档时切「队长」，先切回进行中再整页重载 */
+  if(m === "leader" && typeof activePeriod === "function"){
+    var a = activePeriod();
+    if(a && PERIOD && PERIOD.id !== a.id){
+      try{ sessionStorage.removeItem(VIEW_KEY); }catch(e){}
+      location.reload();
+      return;
+    }
+  }
+  route();
 }
 
 /* ---------- 视图切换 ---------- */
@@ -1969,6 +2018,18 @@ function show(id){
 }
 function route(){
   if(!auth.me){ show("vLogin"); return; }
+  if(auth.role === "admin" && adminLeaderMode()){
+    /* 队长端只看进行中的那一期：万一当前停在往期存档，先切回进行中 */
+    var ap = activePeriod();
+    if(ap && PERIOD && PERIOD.id !== ap.id){
+      try{ sessionStorage.removeItem(VIEW_KEY); }catch(e){}
+      location.reload();
+      return;
+    }
+    show("vLeader");
+    if(typeof renderLeader === "function") renderLeader();
+    return;
+  }
   if(auth.role === "leader"){
     show("vLeader");
     if(typeof renderLeader === "function") renderLeader();
@@ -2969,6 +3030,24 @@ function openGroupForTab(k){
 function renderShell(){
   $("sWho").textContent = auth.me.name;
   $("sRole").textContent = roleLabel();
+  /* 迭代 88：admin 账号在侧栏顶部显示「管理 / 队长」两个切换按钮（其他账号隐藏） */
+  var am = $("adminMode");
+  if(am){
+    var isAdmin = auth.role === "admin";
+    am.style.display = isAdmin ? "" : "none";
+    if(isAdmin && !am.__w){
+      am.__w = 1;
+      am.onclick = function(e){
+        var t = e.target;
+        while(t && t !== am && !(t.getAttribute && t.getAttribute("data-amode"))) t = t.parentNode;
+        if(!t || t === am) return;
+        if(t.getAttribute("data-amode") === "leader" && typeof setAdminMode === "function") setAdminMode("leader");
+      };
+    }
+    Array.prototype.forEach.call(am.querySelectorAll("button[data-amode]"), function(b){
+      b.classList.toggle("on", b.getAttribute("data-amode") === "admin");
+    });
+  }
   if(!visibleTabs().some(function(t){ return t.k === curTab; })) curTab = homeTab();
   renderNav();
   renderTab();
@@ -6508,7 +6587,7 @@ function wireAuditBar(){
 
 var LD = {
   ready: false,
-  bind: "", kids: [], byId: {}, rooms: [], checks: {}, issues: {},
+  bind: "", all: false, kids: [], byId: {}, rooms: [], checks: {}, issues: {},
   prev: {}, prevIssues: {}, prevDay: "", hist: {},
   rosterSig: "", rosterAt: 0,
   day: "", pending: [], timer: null, sel: null, selRoom: null, syncTxt: "正在读取…", busy: false,
@@ -6550,19 +6629,30 @@ function leaderBoot(){
   if(!DB.ready) return renderLeaderEmpty();
   if(!DB.members.length) return renderLeaderEmpty("这一期（" + PERIOD.label + "）的名单还没导进来，等管理员导完再打开这一页。");
   var acc = auth.me || {};
-  LD.bind = String(acc.bind_key || acc.name || "").trim();
+  /* 迭代 88：admin 账号切到「队长」视图 = 所有人的队长，不过滤 leader_name，看到本期全部孩子 */
+  LD.all = !!(auth.role === "admin" && typeof adminLeaderMode === "function" && adminLeaderMode());
+  LD.bind = LD.all ? "" : String(acc.bind_key || acc.name || "").trim();
   LD.day = ldDay();
   LD.tab = ldTabPick();
   ldBuild();
   LD.rosterSig = ldRosterSig(DB.members);
 
   pendLoad();
-  if($("ldWho")) $("ldWho").textContent = acc.name || "队长";
-  if($("ldSub")) $("ldSub").textContent = " · " + PERIOD.label;
+  if($("ldWho")) $("ldWho").textContent = acc.name || (LD.all ? "管理员" : "队长");
+  if($("ldSub")) $("ldSub").textContent = (LD.all ? " · 全部营员" : "") + " · " + PERIOD.label;
   if($("ldLogout")) $("ldLogout").onclick = logout;
+  /* 迭代 88：admin 在队长视图时，顶部给一个「管理」按钮切回后台 */
+  var ta = $("ldToAdmin");
+  if(ta){
+    ta.style.display = LD.all ? "" : "none";
+    ta.onclick = LD.all ? function(){ setAdminMode("admin"); } : null;
+  }
   /* 迭代 79：「查询」页签只给有 kid.search 权限的账号看（队长账号自动有） */
   var sb = ($("ldSeg") && $("ldSeg").querySelector) ? $("ldSeg").querySelector('[data-tab="search"]') : null;
   if(sb) sb.style.display = can("kid.search") ? "" : "none";
+  /* 迭代 88：admin 的队长视图不显示「工资」页签（工资只按本人姓名查，管理员账号不参与结算） */
+  var wb = ($("ldSeg") && $("ldSeg").querySelector) ? $("ldSeg").querySelector('[data-tab="wage"]') : null;
+  if(wb) wb.style.display = LD.all ? "none" : "";
   paintLdSeg();
   wireLdSeg();
   LD.ready = true;
@@ -6571,7 +6661,7 @@ function leaderBoot(){
     /* 迭代 79：名下没孩子但能查询的队长，仍然可以用「查询」查全营
        迭代 81：名下没孩子的队长（如 27-3 名单里没有归许婷婷负责的孩子）也要能看「工资」——工资只按本人姓名查 fy_wages，与名下有没有孩子无关 */
     if(LD.tab === "search" && can("kid.search")){ renderLeader(); return; }
-    if(LD.tab === "wage"){ renderLeader(); return; }
+    if(LD.tab === "wage" && !LD.all){ renderLeader(); return; }
     renderLeaderEmpty("名单里没有归你负责的孩子。可能管理员还没把你的账号绑上队，或者这一期名单还没导。");
     return;
   }
@@ -6587,6 +6677,7 @@ function ldTabPick(){
   var mh = String(location.hash || "").match(/tab=(check|search|pickup|arrive|return|leave|wage)/);
   if(mh) t = mh[1];
   if(t === "search" && !can("kid.search")) t = "";
+  if(t === "wage" && LD.all) t = "";
   return ["search", "pickup", "arrive", "return", "leave", "wage"].indexOf(t) >= 0 ? t : "check";
 }
 function paintLdSeg(){
@@ -6626,6 +6717,8 @@ function wireLdSeg(){
 /* 只看归自己队的孩子，按房间分组；不住宿的单独成「不住宿」一组，照常点选登记 */
 function ldBuild(){
   LD.kids = DB.members.filter(function(m){
+    /* 迭代 88：admin 的队长视图 = 所有人的队长，看到本期全部孩子 */
+    if(LD.all) return true;
     return String(m.leader_name || "").trim() === LD.bind;
   });
   LD.byId = {};
@@ -6814,7 +6907,7 @@ function pollNext(){
   if(LD.timer) clearTimeout(LD.timer);
   LD.timer = setTimeout(function(){
     LD.timer = null;
-    if(!auth.me || auth.role !== "leader") return;
+    if(!auth.me || (auth.role !== "leader" && !(auth.role === "admin" && typeof adminLeaderMode === "function" && adminLeaderMode()))) return;
     if(document.hidden || LD.busy || Date.now() - LD.lastAct > LD_IDLE_MS){ pollNext(); return; }
     var p = ldTick();
     if(p && p.then) p.then(pollNext, pollNext); else pollNext();
@@ -6891,8 +6984,10 @@ function renderLeader(){
     LD.tab = "check";
     paintLdSeg();
   }
-  /* 迭代 81：工资只看本人（fy_wages 按姓名），名下没有孩子 / 没有房间也要能看，放在 !LD.rooms.length 之前 */
-  if(LD.tab === "wage") return renderLeadWage();
+  /* 迭代 81：工资只看本人（fy_wages 按姓名），名下没有孩子 / 没有房间也要能看，放在 !LD.rooms.length 之前
+     迭代 88：admin 的队长视图（LD.all）不显示工资页签，万一残留 wage 页签直接回查房 */
+  if(LD.tab === "wage" && !LD.all) return renderLeadWage();
+  if(LD.tab === "wage" && LD.all){ LD.tab = "check"; paintLdSeg(); }
   if(!LD.rooms.length) return renderLeaderEmpty();
   if(LD.tab === "arrive") return renderLeadArrive();
   if(LD.tab === "pickup") return renderLeadPickup();

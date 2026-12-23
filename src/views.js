@@ -231,6 +231,24 @@ function openGroupForTab(k){
 function renderShell(){
   $("sWho").textContent = auth.me.name;
   $("sRole").textContent = roleLabel();
+  /* 迭代 88：admin 账号在侧栏顶部显示「管理 / 队长」两个切换按钮（其他账号隐藏） */
+  var am = $("adminMode");
+  if(am){
+    var isAdmin = auth.role === "admin";
+    am.style.display = isAdmin ? "" : "none";
+    if(isAdmin && !am.__w){
+      am.__w = 1;
+      am.onclick = function(e){
+        var t = e.target;
+        while(t && t !== am && !(t.getAttribute && t.getAttribute("data-amode"))) t = t.parentNode;
+        if(!t || t === am) return;
+        if(t.getAttribute("data-amode") === "leader" && typeof setAdminMode === "function") setAdminMode("leader");
+      };
+    }
+    Array.prototype.forEach.call(am.querySelectorAll("button[data-amode]"), function(b){
+      b.classList.toggle("on", b.getAttribute("data-amode") === "admin");
+    });
+  }
   if(!visibleTabs().some(function(t){ return t.k === curTab; })) curTab = homeTab();
   renderNav();
   renderTab();

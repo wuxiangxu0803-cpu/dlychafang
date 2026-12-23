@@ -43,6 +43,10 @@
   <div class="shell">
     <aside class="side">
       <div class="me"><b id="sWho">—</b><em id="sRole">—</em></div>
+      <div class="amode" id="adminMode" style="display:none">
+        <button type="button" data-amode="admin" class="on">管理</button>
+        <button type="button" data-amode="leader">队长</button>
+      </div>
       <nav id="sNav"></nav>
       <div class="foot"><button class="btn ghost" id="sLogout">退出登录</button></div>
     </aside>
@@ -58,6 +62,7 @@
     <header class="lhead">
       <div class="ltop">
         <div class="lwho"><b id="ldWho">—</b><em id="ldSub">—</em></div>
+        <button class="lk" id="ldToAdmin" style="display:none">管理</button>
         <button class="lk" id="ldLogout">退出</button>
       </div>
       <div class="seg" id="ldSeg">

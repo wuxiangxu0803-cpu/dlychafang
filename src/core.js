@@ -53,6 +53,8 @@ var PERIOD = { id: "26-2", label: "26-2 期", start: "2026-12-13", end: "2026-12
 var PERIODS = [];
 var VIEW_KEY = "fy_view_period";
 var VIEW_TAB = "fy_view_tab";
+/* 迭代 88：admin 账号的「管理 / 队长」两种视图，记住上次选的（只对 admin 生效） */
+var ADMIN_MODE_KEY = "fy_admin_mode";
 /* 往期存档只读时，这些功能点一律不给 —— 数据一条不删，只是不能再改 */
 var RO_BLOCK = {
   "roster.import": 1, "room.assign": 1, "transfer.manage": 1,
@@ -792,7 +794,7 @@ async function enter(acc, perms, fresh){
   try{
     if(typeof LD !== "undefined"){
       if(LD.timer) clearTimeout(LD.timer);
-      LD.ready = false; LD.timer = null;
+      LD.ready = false; LD.timer = null; LD.all = false;
       LD.kids = []; LD.rooms = []; LD.checks = {}; LD.byId = {}; LD.issues = {};
       LD.sel = null; LD.selRoom = null; LD.syncTxt = "正在读取…";
     }
@@ -818,8 +820,42 @@ async function enter(acc, perms, fresh){
 }
 function logout(){
   clearSess();
+  try{ localStorage.removeItem(ADMIN_MODE_KEY); }catch(e){}
   auth.me = null; auth.role = ""; auth.perms = [];
   location.reload();
+}
+
+/* ---------- 迭代 88：admin 的「管理 / 队长」视图切换 ----------
+   admin 点「队长」→ 进队长端（手机页面），但不过滤队长：看到本期全部孩子，相当于「所有人的队长」；
+   点「管理」/队长页顶部的「管理」→ 回到后台。只有 role=admin 才认这个开关，其他账号不受影响。 */
+function adminLeaderMode(){
+  if(!auth.me || auth.role !== "admin") return false;
+  try{ return localStorage.getItem(ADMIN_MODE_KEY) === "leader"; }catch(e){ return false; }
+}
+function setAdminMode(m){
+  try{
+    if(m === "leader") localStorage.setItem(ADMIN_MODE_KEY, "leader");
+    else localStorage.removeItem(ADMIN_MODE_KEY);
+  }catch(e){}
+  /* 切视图时清掉队长端临时状态（名单 / 轮询 / 弹层），避免沿用上一轮 */
+  try{
+    if(typeof LD !== "undefined"){
+      if(LD.timer) clearTimeout(LD.timer);
+      LD.ready = false; LD.timer = null; LD.all = false;
+      LD.kids = []; LD.rooms = []; LD.checks = {}; LD.byId = {}; LD.issues = {};
+      LD.sel = null; LD.selRoom = null; LD.syncTxt = "正在读取…";
+    }
+  }catch(e){}
+  /* 队长端只看进行中的那一期：后台停在往期存档时切「队长」，先切回进行中再整页重载 */
+  if(m === "leader" && typeof activePeriod === "function"){
+    var a = activePeriod();
+    if(a && PERIOD && PERIOD.id !== a.id){
+      try{ sessionStorage.removeItem(VIEW_KEY); }catch(e){}
+      location.reload();
+      return;
+    }
+  }
+  route();
 }
 
 /* ---------- 视图切换 ---------- */
@@ -832,6 +868,18 @@ function show(id){
 }
 function route(){
   if(!auth.me){ show("vLogin"); return; }
+  if(auth.role === "admin" && adminLeaderMode()){
+    /* 队长端只看进行中的那一期：万一当前停在往期存档，先切回进行中 */
+    var ap = activePeriod();
+    if(ap && PERIOD && PERIOD.id !== ap.id){
+      try{ sessionStorage.removeItem(VIEW_KEY); }catch(e){}
+      location.reload();
+      return;
+    }
+    show("vLeader");
+    if(typeof renderLeader === "function") renderLeader();
+    return;
+  }
   if(auth.role === "leader"){
     show("vLeader");
     if(typeof renderLeader === "function") renderLeader();

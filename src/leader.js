@@ -8,7 +8,7 @@
 
 var LD = {
   ready: false,
-  bind: "", kids: [], byId: {}, rooms: [], checks: {}, issues: {},
+  bind: "", all: false, kids: [], byId: {}, rooms: [], checks: {}, issues: {},
   prev: {}, prevIssues: {}, prevDay: "", hist: {},
   rosterSig: "", rosterAt: 0,
   day: "", pending: [], timer: null, sel: null, selRoom: null, syncTxt: "正在读取…", busy: false,
@@ -50,19 +50,30 @@ function leaderBoot(){
   if(!DB.ready) return renderLeaderEmpty();
   if(!DB.members.length) return renderLeaderEmpty("这一期（" + PERIOD.label + "）的名单还没导进来，等管理员导完再打开这一页。");
   var acc = auth.me || {};
-  LD.bind = String(acc.bind_key || acc.name || "").trim();
+  /* 迭代 88：admin 账号切到「队长」视图 = 所有人的队长，不过滤 leader_name，看到本期全部孩子 */
+  LD.all = !!(auth.role === "admin" && typeof adminLeaderMode === "function" && adminLeaderMode());
+  LD.bind = LD.all ? "" : String(acc.bind_key || acc.name || "").trim();
   LD.day = ldDay();
   LD.tab = ldTabPick();
   ldBuild();
   LD.rosterSig = ldRosterSig(DB.members);
 
   pendLoad();
-  if($("ldWho")) $("ldWho").textContent = acc.name || "队长";
-  if($("ldSub")) $("ldSub").textContent = " · " + PERIOD.label;
+  if($("ldWho")) $("ldWho").textContent = acc.name || (LD.all ? "管理员" : "队长");
+  if($("ldSub")) $("ldSub").textContent = (LD.all ? " · 全部营员" : "") + " · " + PERIOD.label;
   if($("ldLogout")) $("ldLogout").onclick = logout;
+  /* 迭代 88：admin 在队长视图时，顶部给一个「管理」按钮切回后台 */
+  var ta = $("ldToAdmin");
+  if(ta){
+    ta.style.display = LD.all ? "" : "none";
+    ta.onclick = LD.all ? function(){ setAdminMode("admin"); } : null;
+  }
   /* 迭代 79：「查询」页签只给有 kid.search 权限的账号看（队长账号自动有） */
   var sb = ($("ldSeg") && $("ldSeg").querySelector) ? $("ldSeg").querySelector('[data-tab="search"]') : null;
   if(sb) sb.style.display = can("kid.search") ? "" : "none";
+  /* 迭代 88：admin 的队长视图不显示「工资」页签（工资只按本人姓名查，管理员账号不参与结算） */
+  var wb = ($("ldSeg") && $("ldSeg").querySelector) ? $("ldSeg").querySelector('[data-tab="wage"]') : null;
+  if(wb) wb.style.display = LD.all ? "none" : "";
   paintLdSeg();
   wireLdSeg();
   LD.ready = true;
@@ -71,7 +82,7 @@ function leaderBoot(){
     /* 迭代 79：名下没孩子但能查询的队长，仍然可以用「查询」查全营
        迭代 81：名下没孩子的队长（如 27-3 名单里没有归许婷婷负责的孩子）也要能看「工资」——工资只按本人姓名查 fy_wages，与名下有没有孩子无关 */
     if(LD.tab === "search" && can("kid.search")){ renderLeader(); return; }
-    if(LD.tab === "wage"){ renderLeader(); return; }
+    if(LD.tab === "wage" && !LD.all){ renderLeader(); return; }
     renderLeaderEmpty("名单里没有归你负责的孩子。可能管理员还没把你的账号绑上队，或者这一期名单还没导。");
     return;
   }
@@ -87,6 +98,7 @@ function ldTabPick(){
   var mh = String(location.hash || "").match(/tab=(check|search|pickup|arrive|return|leave|wage)/);
   if(mh) t = mh[1];
   if(t === "search" && !can("kid.search")) t = "";
+  if(t === "wage" && LD.all) t = "";
   return ["search", "pickup", "arrive", "return", "leave", "wage"].indexOf(t) >= 0 ? t : "check";
 }
 function paintLdSeg(){
@@ -126,6 +138,8 @@ function wireLdSeg(){
 /* 只看归自己队的孩子，按房间分组；不住宿的单独成「不住宿」一组，照常点选登记 */
 function ldBuild(){
   LD.kids = DB.members.filter(function(m){
+    /* 迭代 88：admin 的队长视图 = 所有人的队长，看到本期全部孩子 */
+    if(LD.all) return true;
     return String(m.leader_name || "").trim() === LD.bind;
   });
   LD.byId = {};
@@ -314,7 +328,7 @@ function pollNext(){
   if(LD.timer) clearTimeout(LD.timer);
   LD.timer = setTimeout(function(){
     LD.timer = null;
-    if(!auth.me || auth.role !== "leader") return;
+    if(!auth.me || (auth.role !== "leader" && !(auth.role === "admin" && typeof adminLeaderMode === "function" && adminLeaderMode()))) return;
     if(document.hidden || LD.busy || Date.now() - LD.lastAct > LD_IDLE_MS){ pollNext(); return; }
     var p = ldTick();
     if(p && p.then) p.then(pollNext, pollNext); else pollNext();
@@ -391,8 +405,10 @@ function renderLeader(){
     LD.tab = "check";
     paintLdSeg();
   }
-  /* 迭代 81：工资只看本人（fy_wages 按姓名），名下没有孩子 / 没有房间也要能看，放在 !LD.rooms.length 之前 */
-  if(LD.tab === "wage") return renderLeadWage();
+  /* 迭代 81：工资只看本人（fy_wages 按姓名），名下没有孩子 / 没有房间也要能看，放在 !LD.rooms.length 之前
+     迭代 88：admin 的队长视图（LD.all）不显示工资页签，万一残留 wage 页签直接回查房 */
+  if(LD.tab === "wage" && !LD.all) return renderLeadWage();
+  if(LD.tab === "wage" && LD.all){ LD.tab = "check"; paintLdSeg(); }
   if(!LD.rooms.length) return renderLeaderEmpty();
   if(LD.tab === "arrive") return renderLeadArrive();
   if(LD.tab === "pickup") return renderLeadPickup();
