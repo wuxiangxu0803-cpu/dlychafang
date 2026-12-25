@@ -428,8 +428,9 @@ function mealArchiveCardHtml(){
 function mealSumCardHtml(){
   var days = dayList(PERIOD.start, PERIOD.end);
   if(!days.length) return "";
-  var h = '<div class="card mealsum" id="mealSumCard"><h3>本期用餐汇总</h3>' +
-    '<p class="sub">按「日期 × 餐次」统计已登记人数；点数字可以直接跳到那一餐查看或继续登记</p>' +
+  var h = '<div class="card mealsum" id="mealSumCard"><div class="mealup-h"><div><h3>本期用餐汇总</h3>' +
+    '<p class="sub">按「日期 × 餐次」统计已登记人数；点数字可以直接跳到那一餐查看或继续登记</p></div>' +
+    '<button type="button" class="btn sm" id="mealSumExp" data-mexp="1" title="导出 3 个工作表：用餐汇总 / 地点汇总 / 用餐明细">导出 Excel</button></div>' +
     '<div class="tblwrap"><table class="mealtbl"><thead><tr><th>日期</th>' +
     MEAL_KINDS.map(function(k){ return "<th>" + esc(k.t) + "</th>"; }).join("") + "<th>当日合计</th></tr></thead><tbody>";
   var totals = { breakfast: 0, lunch: 0, dinner: 0 };
@@ -449,6 +450,75 @@ function mealSumCardHtml(){
   h += "</tbody><tfoot><tr><td>合计</td>" + MEAL_KINDS.map(function(k){ return "<td>" + totals[k.k] + " 人</td>"; }).join("") +
     "<td>" + grand + " 人</td></tr></tfoot></table></div></div>";
   return h;
+}
+
+/* ---------- 导出本期用餐汇总（迭代 94） ---------- */
+function mealRosterInfoOf(rec){
+  var nm = String(rec.name || "").trim();
+  var list = MEAL.roster || [];
+  for(var i = 0; i < list.length; i++) if(list[i].id === rec.roster_id && String(list[i].name || "").trim() === nm) return list[i];
+  for(var j = 0; j < list.length; j++) if(String(list[j].name || "").trim() === nm) return list[j];
+  return null;
+}
+function mealExportSheets(){
+  var days = dayList(PERIOD.start, PERIOD.end);
+  var sumRows = [["日期", "星期", "早餐（人）", "午餐（人）", "晚餐（人）", "当日合计（人）"]];
+  var placeRows = [["日期", "星期", "餐次"].concat(MEAL_PLACES).concat(["合计（人）"])];
+  var totals = { breakfast: 0, lunch: 0, dinner: 0 }, placeTotals = {};
+  MEAL_PLACES.forEach(function(p){ placeTotals[p] = 0; });
+  days.forEach(function(d){
+    var ks = mealKindsOf(d, days), rowSum = 0;
+    var sr = [d, mealDayWd(d)];
+    MEAL_KINDS.forEach(function(k){
+      if(ks.indexOf(k.k) < 0){ sr.push("—"); return; }
+      var n = mealRecsOf(d, k.k).length;
+      rowSum += n; totals[k.k] += n;
+      sr.push(n);
+    });
+    sr.push(rowSum);
+    sumRows.push(sr);
+    MEAL_KINDS.forEach(function(k){
+      if(ks.indexOf(k.k) < 0) return;
+      var recs = mealRecsOf(d, k.k), cnt = {};
+      recs.forEach(function(r){
+        var p = r.place || "—";
+        cnt[p] = (cnt[p] || 0) + 1;
+        if(placeTotals[p] != null) placeTotals[p]++;
+      });
+      placeRows.push([d, mealDayWd(d), k.t].concat(MEAL_PLACES.map(function(p){ return cnt[p] || 0; })).concat([recs.length]));
+    });
+  });
+  var grand = totals.breakfast + totals.lunch + totals.dinner;
+  sumRows.push(["合计", "", totals.breakfast, totals.lunch, totals.dinner, grand]);
+  placeRows.push(["合计", "", ""].concat(MEAL_PLACES.map(function(p){ return placeTotals[p]; })).concat([grand]));
+
+  var kindOrder = { breakfast: 1, lunch: 2, dinner: 3 };
+  var dayOrder = {};
+  days.forEach(function(d, i){ dayOrder[d] = i + 1; });
+  var recs = (MEAL.records || []).slice().sort(function(a, b){
+    return (dayOrder[a.day] || 99) - (dayOrder[b.day] || 99) ||
+      (kindOrder[a.meal] || 9) - (kindOrder[b.meal] || 9) ||
+      MEAL_PLACES.indexOf(a.place) - MEAL_PLACES.indexOf(b.place) ||
+      String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN");
+  });
+  var detRows = [["日期", "星期", "餐次", "姓名", "楼阁", "房号", "生活老师", "用餐地点", "登记人", "登记时间"]];
+  recs.forEach(function(r){
+    var m = mealRosterInfoOf(r) || {};
+    detRows.push([String(r.day || ""), mealDayWd(r.day), mealKindName(r.meal), r.name || "",
+      m.house || "", m.room_no || "", m.teacher_name || "", r.place || "", r.by_name || "", expDT(r.at_time)]);
+  });
+  return [
+    { sheet: "用餐汇总", rows: sumRows, widths: [12, 8, 12, 12, 12, 14] },
+    { sheet: "地点汇总", rows: placeRows, widths: [12, 8, 8, 8, 8, 10, 10, 8, 10, 12] },
+    { sheet: "用餐明细", rows: detRows, widths: [12, 8, 8, 10, 8, 8, 10, 10, 10, 18] }
+  ];
+}
+function mealExport(){
+  if(!can("meal.manage")) return toast("没有权限", "bad");
+  if(MEAL.loading && !MEAL.loaded) return toast("用餐数据还在读取，稍等一下", "bad");
+  var days = dayList(PERIOD.start, PERIOD.end);
+  if(!days.length) return toast("这一期还没有设置起止日期，去「期管理」补上后再导出", "bad");
+  return expSheetsXlsx("用餐汇总", mealExportSheets());
 }
 
 /* ============================================================
@@ -740,6 +810,7 @@ function mealBind(box){
     if(upAttr(t, box, "data-muppaste") != null){ if(!MEAL.busy) mealPasteImport(); return; }
     if(upAttr(t, box, "data-mupdo") != null){ mealDoImport(); return; }
     if(upAttr(t, box, "data-mreload") != null){ MEAL.loaded = false; mealLoad(); return; }
+    if(upAttr(t, box, "data-mexp") != null){ mealExport(); return; }
     var dropEl = t;
     while(dropEl && dropEl !== box && !(dropEl.id === "mealDrop")) dropEl = dropEl.parentNode;
     if(dropEl && dropEl !== box){

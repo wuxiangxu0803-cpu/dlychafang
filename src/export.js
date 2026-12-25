@@ -463,3 +463,35 @@ function expQuickXlsx(sheet, part, rows, widths){
     return false;
   }
 }
+
+/* ============================================================
+   多表快捷导出（迭代 94）：一次导出多个工作表（用餐汇总等）
+   sheets：[{ sheet: 工作表名, rows: 二维数组（第一行表头）, widths: 列宽 }]
+   文件名与下载复用 expFileName / expDownload，工作表名走 expSafeSheet
+   ============================================================ */
+function expSheetsXlsx(part, sheets){
+  if(typeof XLSX === "undefined" || !XLSX.utils){
+    toast("导出组件没加载出来，刷新页面再试", "bad");
+    return false;
+  }
+  var list = (sheets || []).filter(function(s){ return s && s.rows && s.rows.length; });
+  if(!list.length){ toast("没有可导出的数据", "bad"); return false; }
+  try{
+    var wb = XLSX.utils.book_new();
+    list.forEach(function(s){
+      var ws = XLSX.utils.aoa_to_sheet(s.rows);
+      if(s.widths && s.widths.length) ws["!cols"] = s.widths.map(function(w){ return { wch: w }; });
+      XLSX.utils.book_append_sheet(wb, ws, expSafeSheet(s.sheet));
+    });
+    var buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+    var name = expFileName(part || "导出");
+    expDownload(buf, name);
+    var n = 0;
+    list.forEach(function(s){ n += Math.max(0, s.rows.length - 1); });
+    toast("已导出 " + list.length + " 个工作表（共 " + n + " 行）：" + name, "ok");
+    return true;
+  }catch(e){
+    toast("导出失败：" + (e && e.message ? e.message : "浏览器不支持"), "bad");
+    return false;
+  }
+}
