@@ -48,7 +48,8 @@ function pendAdd(mid, status, note){
 /* ---------- 初始化 ---------- */
 function leaderBoot(){
   if(!DB.ready) return renderLeaderEmpty();
-  if(!DB.members.length) return renderLeaderEmpty("这一期（" + PERIOD.label + "）的名单还没导进来，等管理员导完再打开这一页。");
+  /* 迭代 95：用餐页签不依赖查房名单，队长账号这一期没孩子 / 名单为空也能用 */
+  if(!DB.members.length && !(LD.tab === "meal" && can("meal.manage"))) return renderLeaderEmpty("这一期（" + PERIOD.label + "）的名单还没导进来，等管理员导完再打开这一页。");
   var acc = auth.me || {};
   /* 迭代 88：admin 账号切到「队长」视图 = 所有人的队长，不过滤 leader_name，看到本期全部孩子 */
   LD.all = !!(auth.role === "admin" && typeof adminLeaderMode === "function" && adminLeaderMode());
@@ -76,6 +77,9 @@ function leaderBoot(){
   /* 迭代 88：admin 的队长视图不显示「工资」页签（工资只按本人姓名查，管理员账号不参与结算） */
   var wb = ($("ldSeg") && $("ldSeg").querySelector) ? $("ldSeg").querySelector('[data-tab="wage"]') : null;
   if(wb) wb.style.display = LD.all ? "none" : "";
+  /* 迭代 95：队长端「用餐」页签 —— 有「用餐管理」meal.manage 的账号才看得到（队长账号不进后台，用餐统计直接挂在手机端） */
+  var mb = ($("ldSeg") && $("ldSeg").querySelector) ? $("ldSeg").querySelector('[data-tab="meal"]') : null;
+  if(mb) mb.style.display = can("meal.manage") ? "" : "none";
   paintLdSeg();
   wireLdSeg();
   LD.ready = true;
@@ -85,6 +89,7 @@ function leaderBoot(){
        迭代 81：名下没孩子的队长（如 27-3 名单里没有归许婷婷负责的孩子）也要能看「工资」——工资只按本人姓名查 fy_wages，与名下有没有孩子无关 */
     if(LD.tab === "search" && can("kid.search")){ renderLeader(); return; }
     if(LD.tab === "wage" && !LD.all){ renderLeader(); return; }
+    if(LD.tab === "meal" && can("meal.manage")){ renderLeader(); return; }
     renderLeaderEmpty("名单里没有归你负责的孩子。可能管理员还没把你的账号绑上队，或者这一期名单还没导。");
     return;
   }
@@ -97,11 +102,12 @@ function leaderBoot(){
 function ldTabPick(){
   var t = "";
   try{ t = sessionStorage.getItem(LD_TAB_KEY) || ""; }catch(e){}
-  var mh = String(location.hash || "").match(/tab=(check|search|pickup|arrive|return|leave|wage)/);
+  var mh = String(location.hash || "").match(/tab=(check|search|pickup|arrive|return|leave|wage|meal)/);
   if(mh) t = mh[1];
   if(t === "search" && !can("kid.search")) t = "";
   if(t === "wage" && LD.all) t = "";
-  return ["search", "pickup", "arrive", "return", "leave", "wage"].indexOf(t) >= 0 ? t : "check";
+  if(t === "meal" && !can("meal.manage")) t = "";
+  return ["search", "pickup", "arrive", "return", "leave", "wage", "meal"].indexOf(t) >= 0 ? t : "check";
 }
 function paintLdSeg(){
   var seg = $("ldSeg");
@@ -113,6 +119,7 @@ function paintLdSeg(){
   if(v){
     v.classList.toggle("lw-mode", LD.tab === "wage");
     v.classList.toggle("ls-mode", LD.tab === "search");
+    v.classList.toggle("lm-mode", LD.tab === "meal");
   }
 }
 function wireLdSeg(){
@@ -407,6 +414,12 @@ function renderLeader(){
     LD.tab = "check";
     paintLdSeg();
   }
+  /* 迭代 95：队长端「用餐」页签（迭代 93 的用餐统计，直接复用到手机端；不受名下有没有孩子影响） */
+  if(LD.tab === "meal"){
+    if(can("meal.manage")) return renderLeadMeal();
+    LD.tab = "check";
+    paintLdSeg();
+  }
   /* 迭代 81：工资只看本人（fy_wages 按姓名），名下没有孩子 / 没有房间也要能看，放在 !LD.rooms.length 之前
      迭代 88：admin 的队长视图（LD.all）不显示工资页签，万一残留 wage 页签直接回查房 */
   if(LD.tab === "wage" && !LD.all) return renderLeadWage();
@@ -687,6 +700,23 @@ function ksPageHtml(scope){
   '</div></div>';
   return html;
 }
+/* 队长端「用餐」页签（迭代 95）：复用后台的用餐统计（meal.js 的 viewMeal / wireMeal）
+   轮询重绘时若 mealBox 已在，不重建（避免打断正在搜索/勾选的输入） */
+function renderLeadMeal(){
+  var box = $("ldBody");
+  if(!box) return;
+  if($("ldCnt")) $("ldCnt").textContent = "用餐统计";
+  if($("ldBar")) $("ldBar").style.width = "0";
+  if($("ldSync")) $("ldSync").textContent = "本期 " + PERIOD.label + " 用餐名单与登记 · 登记后已选的人不会重复出现";
+  if(box.querySelector && box.querySelector("#mealBox")){
+    box.onclick = null;
+    return;
+  }
+  box.onclick = null;
+  box.innerHTML = '<div class="lpad lmeal">' + (typeof viewMeal === "function" ? viewMeal() : "") + "</div>";
+  if(typeof wireMeal === "function") wireMeal();
+}
+
 /* 队长端「查询」页签（顶部第一个） */
 function renderLeadSearch(){
   var box = $("ldBody");

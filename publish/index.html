@@ -965,6 +965,7 @@ tr.grp:hover td{background:#F1F5FD}
 
 /* ---------- 迭代 79：营员查询（队长端「查询」页签 + 后台「营员查询」） ---------- */
 #vLeader.ls-mode .lrow{display:none}
+#vLeader.lm-mode .lrow{display:none}
 .kspage{max-width:860px}
 .ksbar{margin:0 0 4px}
 .ksgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
@@ -1095,6 +1096,24 @@ a.kstel:hover{text-decoration:underline}
   .mconfirm{margin:8px -12px 0;padding:10px 12px}
 }
 
+/* 迭代 95：队长端「用餐」页签（复用后台用餐统计，手机宽度适配） */
+.lmeal{padding:10px 10px 18px}
+.lmeal .hd{margin:0 0 8px}
+.lmeal .hd h2{font-size:17px}
+.lmeal .hd p{font-size:12px;line-height:1.55}
+.lmeal .card{padding:12px}
+.lmeal .mealup-h{flex-wrap:wrap;gap:8px}
+.lmeal .mnames-h{flex-wrap:wrap;gap:6px}
+.lmeal .mnames-h .searchq{flex:1 1 100%;min-width:0}
+.lmeal .mnames{max-height:52vh}
+.lmeal .mopt{padding:7px 10px;font-size:12.5px}
+.lmeal .mconfirm{position:static;margin-top:10px}
+.lmeal .mealtbl{font-size:12.5px}
+.lmeal .mrec{flex-wrap:wrap;gap:4px 8px}
+@media(max-width:820px){
+  .lmeal .mnames{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
 </style>
 </head>
 <body>
@@ -1174,6 +1193,7 @@ a.kstel:hover{text-decoration:underline}
         <button data-tab="return">返程</button>
         <button data-tab="leave">离营</button>
         <button data-tab="wage">工资</button>
+        <button type="button" data-tab="meal">用餐</button>
       </div>
       <div class="lrow">
         <span class="lcnt" id="ldCnt">0 / 0</span>
@@ -6853,7 +6873,8 @@ function pendAdd(mid, status, note){
 /* ---------- 初始化 ---------- */
 function leaderBoot(){
   if(!DB.ready) return renderLeaderEmpty();
-  if(!DB.members.length) return renderLeaderEmpty("这一期（" + PERIOD.label + "）的名单还没导进来，等管理员导完再打开这一页。");
+  /* 迭代 95：用餐页签不依赖查房名单，队长账号这一期没孩子 / 名单为空也能用 */
+  if(!DB.members.length && !(LD.tab === "meal" && can("meal.manage"))) return renderLeaderEmpty("这一期（" + PERIOD.label + "）的名单还没导进来，等管理员导完再打开这一页。");
   var acc = auth.me || {};
   /* 迭代 88：admin 账号切到「队长」视图 = 所有人的队长，不过滤 leader_name，看到本期全部孩子 */
   LD.all = !!(auth.role === "admin" && typeof adminLeaderMode === "function" && adminLeaderMode());
@@ -6881,6 +6902,9 @@ function leaderBoot(){
   /* 迭代 88：admin 的队长视图不显示「工资」页签（工资只按本人姓名查，管理员账号不参与结算） */
   var wb = ($("ldSeg") && $("ldSeg").querySelector) ? $("ldSeg").querySelector('[data-tab="wage"]') : null;
   if(wb) wb.style.display = LD.all ? "none" : "";
+  /* 迭代 95：队长端「用餐」页签 —— 有「用餐管理」meal.manage 的账号才看得到（队长账号不进后台，用餐统计直接挂在手机端） */
+  var mb = ($("ldSeg") && $("ldSeg").querySelector) ? $("ldSeg").querySelector('[data-tab="meal"]') : null;
+  if(mb) mb.style.display = can("meal.manage") ? "" : "none";
   paintLdSeg();
   wireLdSeg();
   LD.ready = true;
@@ -6890,6 +6914,7 @@ function leaderBoot(){
        迭代 81：名下没孩子的队长（如 27-3 名单里没有归许婷婷负责的孩子）也要能看「工资」——工资只按本人姓名查 fy_wages，与名下有没有孩子无关 */
     if(LD.tab === "search" && can("kid.search")){ renderLeader(); return; }
     if(LD.tab === "wage" && !LD.all){ renderLeader(); return; }
+    if(LD.tab === "meal" && can("meal.manage")){ renderLeader(); return; }
     renderLeaderEmpty("名单里没有归你负责的孩子。可能管理员还没把你的账号绑上队，或者这一期名单还没导。");
     return;
   }
@@ -6902,11 +6927,12 @@ function leaderBoot(){
 function ldTabPick(){
   var t = "";
   try{ t = sessionStorage.getItem(LD_TAB_KEY) || ""; }catch(e){}
-  var mh = String(location.hash || "").match(/tab=(check|search|pickup|arrive|return|leave|wage)/);
+  var mh = String(location.hash || "").match(/tab=(check|search|pickup|arrive|return|leave|wage|meal)/);
   if(mh) t = mh[1];
   if(t === "search" && !can("kid.search")) t = "";
   if(t === "wage" && LD.all) t = "";
-  return ["search", "pickup", "arrive", "return", "leave", "wage"].indexOf(t) >= 0 ? t : "check";
+  if(t === "meal" && !can("meal.manage")) t = "";
+  return ["search", "pickup", "arrive", "return", "leave", "wage", "meal"].indexOf(t) >= 0 ? t : "check";
 }
 function paintLdSeg(){
   var seg = $("ldSeg");
@@ -6918,6 +6944,7 @@ function paintLdSeg(){
   if(v){
     v.classList.toggle("lw-mode", LD.tab === "wage");
     v.classList.toggle("ls-mode", LD.tab === "search");
+    v.classList.toggle("lm-mode", LD.tab === "meal");
   }
 }
 function wireLdSeg(){
@@ -7212,6 +7239,12 @@ function renderLeader(){
     LD.tab = "check";
     paintLdSeg();
   }
+  /* 迭代 95：队长端「用餐」页签（迭代 93 的用餐统计，直接复用到手机端；不受名下有没有孩子影响） */
+  if(LD.tab === "meal"){
+    if(can("meal.manage")) return renderLeadMeal();
+    LD.tab = "check";
+    paintLdSeg();
+  }
   /* 迭代 81：工资只看本人（fy_wages 按姓名），名下没有孩子 / 没有房间也要能看，放在 !LD.rooms.length 之前
      迭代 88：admin 的队长视图（LD.all）不显示工资页签，万一残留 wage 页签直接回查房 */
   if(LD.tab === "wage" && !LD.all) return renderLeadWage();
@@ -7492,6 +7525,23 @@ function ksPageHtml(scope){
   '</div></div>';
   return html;
 }
+/* 队长端「用餐」页签（迭代 95）：复用后台的用餐统计（meal.js 的 viewMeal / wireMeal）
+   轮询重绘时若 mealBox 已在，不重建（避免打断正在搜索/勾选的输入） */
+function renderLeadMeal(){
+  var box = $("ldBody");
+  if(!box) return;
+  if($("ldCnt")) $("ldCnt").textContent = "用餐统计";
+  if($("ldBar")) $("ldBar").style.width = "0";
+  if($("ldSync")) $("ldSync").textContent = "本期 " + PERIOD.label + " 用餐名单与登记 · 登记后已选的人不会重复出现";
+  if(box.querySelector && box.querySelector("#mealBox")){
+    box.onclick = null;
+    return;
+  }
+  box.onclick = null;
+  box.innerHTML = '<div class="lpad lmeal">' + (typeof viewMeal === "function" ? viewMeal() : "") + "</div>";
+  if(typeof wireMeal === "function") wireMeal();
+}
+
 /* 队长端「查询」页签（顶部第一个） */
 function renderLeadSearch(){
   var box = $("ldBody");
@@ -14490,6 +14540,33 @@ function mealPasteImport(){
 /* ============================================================
    动作：导入名单 / 确认登记 / 撤销
    ============================================================ */
+/* 迭代 95：名单重传后，把已登记记录的 roster_id 按姓名对齐到新名单的 id；
+   对不上新名单的加 old- 前缀，避免旧 id 撞到新名单里的别人（uq_meal_records 唯一索引） */
+async function mealRealignRecords(){
+  var pid = PERIOD.id;
+  var recs = await sel("fy_meal_records", "period_id", pid);
+  if(!recs || !recs.length) return 0;
+  var byName = {};
+  (MEAL.roster || []).forEach(function(r){
+    var nm = String(r.name || "").trim();
+    if(nm && !byName[nm]) byName[nm] = r.id;
+  });
+  var changed = 0;
+  for(var i = 0; i < recs.length; i++){
+    var rec = recs[i];
+    var nm = String(rec.name || "").trim();
+    var want = byName[nm] || ("old-" + rec.roster_id);
+    if(want === rec.roster_id) continue;
+    try{
+      await TB("fy_meal_records").update({ roster_id: want }).eq("id", rec.id);
+      changed++;
+    }catch(e){
+      try{ await TB("fy_meal_records").update({ roster_id: "old-" + rec.id }).eq("id", rec.id); changed++; }catch(e2){}
+    }
+  }
+  return changed;
+}
+
 async function mealDoImport(){
   if(!can("meal.manage")) return toast("没有权限", "bad");
   if(PERIOD.ro) return toast("往期存档只读，不能导入", "bad");
@@ -14516,12 +14593,15 @@ async function mealDoImport(){
       throw new Error("写入后核对不一致（应有 " + rows.length + " 行，实际 " + ((got || []).length) + " 行）");
     }
     MEAL.roster = mealSortRoster(got);
+    var aligned = 0;
+    try{ aligned = await mealRealignRecords(); }catch(e0){}
     await mealReloadRecords();
     MEAL.pending = null; MEAL.upOpen = false; MEAL.busy = false; MEAL.upErr = ""; MEAL.loaded = true;
     MEAL.picked = {};
     mealEnsureSel();
     audit("meal.roster", "用餐名单 · " + pid, before, {
       roster: rows.length, records: (MEAL.records || []).length, fileName: p.fileName || "",
+      aligned: aligned,
       names: rows.slice(0, 200).map(function(r){ return r.name; })
     });
     mealPaint();
@@ -14574,7 +14654,10 @@ async function mealConfirm(){
     MEAL.busy = false;
     try{ await mealReloadRecords(); }catch(e2){}
     mealPaint();
-    toast("登记失败：" + ((e && e.message) || "网络异常"), "bad");
+    var em = (e && e.message) ? e.message : "网络异常";
+    /* 迭代 95：唯一索引冲突（同一人同一日同一餐已被别的设备登记）→ 刷新后让用户重选，不直接抛英文报错 */
+    if(em.indexOf("UNIQUE constraint failed") >= 0) toast("这几个人里有人刚被别的设备登记过了，已刷新列表，请重新勾选剩下的人", "bad");
+    else toast("登记失败：" + em, "bad");
   }
 }
 async function mealUndo(id){

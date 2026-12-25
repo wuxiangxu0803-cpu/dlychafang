@@ -666,6 +666,33 @@ function mealPasteImport(){
 /* ============================================================
    动作：导入名单 / 确认登记 / 撤销
    ============================================================ */
+/* 迭代 95：名单重传后，把已登记记录的 roster_id 按姓名对齐到新名单的 id；
+   对不上新名单的加 old- 前缀，避免旧 id 撞到新名单里的别人（uq_meal_records 唯一索引） */
+async function mealRealignRecords(){
+  var pid = PERIOD.id;
+  var recs = await sel("fy_meal_records", "period_id", pid);
+  if(!recs || !recs.length) return 0;
+  var byName = {};
+  (MEAL.roster || []).forEach(function(r){
+    var nm = String(r.name || "").trim();
+    if(nm && !byName[nm]) byName[nm] = r.id;
+  });
+  var changed = 0;
+  for(var i = 0; i < recs.length; i++){
+    var rec = recs[i];
+    var nm = String(rec.name || "").trim();
+    var want = byName[nm] || ("old-" + rec.roster_id);
+    if(want === rec.roster_id) continue;
+    try{
+      await TB("fy_meal_records").update({ roster_id: want }).eq("id", rec.id);
+      changed++;
+    }catch(e){
+      try{ await TB("fy_meal_records").update({ roster_id: "old-" + rec.id }).eq("id", rec.id); changed++; }catch(e2){}
+    }
+  }
+  return changed;
+}
+
 async function mealDoImport(){
   if(!can("meal.manage")) return toast("没有权限", "bad");
   if(PERIOD.ro) return toast("往期存档只读，不能导入", "bad");
@@ -692,12 +719,15 @@ async function mealDoImport(){
       throw new Error("写入后核对不一致（应有 " + rows.length + " 行，实际 " + ((got || []).length) + " 行）");
     }
     MEAL.roster = mealSortRoster(got);
+    var aligned = 0;
+    try{ aligned = await mealRealignRecords(); }catch(e0){}
     await mealReloadRecords();
     MEAL.pending = null; MEAL.upOpen = false; MEAL.busy = false; MEAL.upErr = ""; MEAL.loaded = true;
     MEAL.picked = {};
     mealEnsureSel();
     audit("meal.roster", "用餐名单 · " + pid, before, {
       roster: rows.length, records: (MEAL.records || []).length, fileName: p.fileName || "",
+      aligned: aligned,
       names: rows.slice(0, 200).map(function(r){ return r.name; })
     });
     mealPaint();
@@ -750,7 +780,10 @@ async function mealConfirm(){
     MEAL.busy = false;
     try{ await mealReloadRecords(); }catch(e2){}
     mealPaint();
-    toast("登记失败：" + ((e && e.message) || "网络异常"), "bad");
+    var em = (e && e.message) ? e.message : "网络异常";
+    /* 迭代 95：唯一索引冲突（同一人同一日同一餐已被别的设备登记）→ 刷新后让用户重选，不直接抛英文报错 */
+    if(em.indexOf("UNIQUE constraint failed") >= 0) toast("这几个人里有人刚被别的设备登记过了，已刷新列表，请重新勾选剩下的人", "bad");
+    else toast("登记失败：" + em, "bad");
   }
 }
 async function mealUndo(id){

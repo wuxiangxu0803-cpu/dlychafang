@@ -957,6 +957,7 @@ tr.grp:hover td{background:#F1F5FD}
 
 /* ---------- 迭代 79：营员查询（队长端「查询」页签 + 后台「营员查询」） ---------- */
 #vLeader.ls-mode .lrow{display:none}
+#vLeader.lm-mode .lrow{display:none}
 .kspage{max-width:860px}
 .ksbar{margin:0 0 4px}
 .ksgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
@@ -1085,4 +1086,22 @@ a.kstel:hover{text-decoration:underline}
   .mnames-h .searchq{width:100%}
   .mealpick{padding-left:12px;padding-right:12px}
   .mconfirm{margin:8px -12px 0;padding:10px 12px}
+}
+
+/* 迭代 95：队长端「用餐」页签（复用后台用餐统计，手机宽度适配） */
+.lmeal{padding:10px 10px 18px}
+.lmeal .hd{margin:0 0 8px}
+.lmeal .hd h2{font-size:17px}
+.lmeal .hd p{font-size:12px;line-height:1.55}
+.lmeal .card{padding:12px}
+.lmeal .mealup-h{flex-wrap:wrap;gap:8px}
+.lmeal .mnames-h{flex-wrap:wrap;gap:6px}
+.lmeal .mnames-h .searchq{flex:1 1 100%;min-width:0}
+.lmeal .mnames{max-height:52vh}
+.lmeal .mopt{padding:7px 10px;font-size:12.5px}
+.lmeal .mconfirm{position:static;margin-top:10px}
+.lmeal .mealtbl{font-size:12.5px}
+.lmeal .mrec{flex-wrap:wrap;gap:4px 8px}
+@media(max-width:820px){
+  .lmeal .mnames{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
