@@ -104,6 +104,9 @@ var NAV = [
     { k: "progress", t: "查房进度",   perm: "board.view" },
     { k: "transfer", t: "换房",       perm: "transfer.manage" }
   ] },
+  { g: "meal", t: "用餐类", items: [
+    { k: "meal", t: "用餐统计", perm: "meal.manage" }
+  ] },
   { k: "audit", t: "操作日志", perm: "audit.view" }
 ];
 var curTab = "overview";
@@ -450,7 +453,7 @@ function renderTab(){
     progress: viewProgress, transfer: viewTransfer, accounts: viewAccounts, statuses: viewStatuses,
     switches: viewSwitches, export: viewExport, audit: viewAudit,
     mentor_rooms: viewMentorRooms, mentor_leave: viewLeaveAdmin, mentor_return: viewReturnAdmin,
-    mentor_pickup: viewPickupAdmin, wages: viewWageAdmin, mywage: viewMyWage
+    mentor_pickup: viewPickupAdmin, wages: viewWageAdmin, mywage: viewMyWage, meal: viewMeal
   }[curTab] || viewOverview;
   if(curTab === "mentor_rooms") TQ.draft = null;
   box.innerHTML = (PERIOD.ro ? roBar() : "") + fn();
@@ -465,6 +468,7 @@ function renderTab(){
   if(curTab === "periods") wirePeriods();
   if(curTab === "statuses") wireStatuses();
   if(curTab === "switches") wireSwitches();
+  if(curTab === "meal") wireMeal();
 }
 
 /* ---------- 往期只读提示条 ---------- */

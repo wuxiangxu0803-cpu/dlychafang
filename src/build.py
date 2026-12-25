@@ -31,6 +31,7 @@ board = js(os.path.join(SRC, "board.js"))
 transfer = js(os.path.join(SRC, "transfer.js"))
 exportjs = js(os.path.join(SRC, "export.js"))
 leavejs = js(os.path.join(SRC, "leave.js"))
+mealjs = js(os.path.join(SRC, "meal.js"))
 
 html = u"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -81,9 +82,12 @@ html = u"""<!DOCTYPE html>
 <script>
 %s
 </script>
+<script>
+%s
+</script>
 </body>
 </html>
-""" % (css, shell, sdk, xlsx, core, arrivals, views, accounts, leader, arrivalsview, board, transfer, exportjs, leavejs)
+""" % (css, shell, sdk, xlsx, core, arrivals, views, accounts, leader, arrivalsview, board, transfer, exportjs, leavejs, mealjs)
 
 with io.open(OUT, "w", encoding="utf-8", newline="\n") as f:
     f.write(html)

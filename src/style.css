@@ -1000,3 +1000,89 @@ a.kstel:hover{text-decoration:underline}
   .ksgrid{grid-template-columns:1fr}
   .ksroom{grid-column:auto}
 }
+
+/* ============================================================
+   迭代 93 · 后台 · 用餐类 → 用餐统计
+   ============================================================ */
+.mealup-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.mealup-h h3{margin:0;font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.mealup-h p.sub{margin:3px 0 0;font-size:12px;color:var(--sub)}
+.mealup-h .btn.sm{width:auto;margin:0}
+#mealUpBox{margin-top:10px}
+.meal-drop{padding:20px 16px}
+.meal-paste{margin-top:10px;font-size:12.5px;color:var(--sub)}
+.meal-paste summary{cursor:pointer;color:var(--brand);user-select:none}
+.meal-paste textarea{display:block;width:100%;margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;font:inherit;font-size:13px;resize:vertical;outline:none}
+.meal-paste textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.mealup-ops{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.mealup-ops .btn{width:auto;margin:0}
+.mealpv{margin:0}
+.mealpv-names{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:170px;overflow:auto;padding:8px;border:1px solid var(--line2);border-radius:10px;background:var(--bg)}
+.mpv-n{display:inline-flex;align-items:baseline;gap:4px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:2px 9px;font-size:12.5px}
+.mpv-n em{font-style:normal;font-size:10.5px;color:var(--faint)}
+
+.mealpick{padding-bottom:0}
+.mrow{display:flex;align-items:flex-start;gap:10px;padding:8px 0;flex-wrap:wrap}
+.mrow+.mrow{border-top:1px solid var(--line2)}
+.mlab{flex:0 0 64px;font-size:12px;color:var(--sub);padding-top:8px}
+.mopts{display:flex;flex-wrap:wrap;gap:7px;flex:1;min-width:0}
+.mopt{display:inline-flex;align-items:baseline;gap:5px;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:13px;cursor:pointer;white-space:nowrap}
+.mopt em{font-style:normal;font-size:10.5px;color:var(--faint)}
+.mopt:hover{border-color:#C7D3EA}
+.mopt.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+.mopt.on em{color:rgba(255,255,255,.82)}
+.mopt[disabled]{opacity:.42;cursor:not-allowed;background:var(--bg)}
+.mnameswrap{border-top:1px solid var(--line2);padding:10px 0 6px}
+.mnames-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.mnames-h b{font-size:13.5px}
+.msub2{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+.mnames-h .sp{flex:1}
+.mnames-h .btn.sm{width:auto;margin:0}
+.mnames-h .searchq{width:190px}
+.mnames{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:7px;max-height:430px;overflow:auto;padding:2px 2px 8px}
+.mname{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 9px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;text-align:left;font-size:13px;color:var(--ink);flex-wrap:wrap}
+.mname:hover{border-color:#C7D3EA;background:#FAFBFE}
+.mname .mck{flex:0 0 auto;width:15px;height:15px;border-radius:4px;border:1.5px solid #C3CDDF;background:#fff;display:inline-block;position:relative}
+.mname .mnm{font-weight:500;min-width:0;overflow-wrap:anywhere}
+.mname .msub{flex:0 0 100%;font-style:normal;font-size:10.5px;color:var(--faint);padding-left:22px;line-height:1.35;margin-top:-2px}
+.mname.on{border-color:var(--brand);background:var(--brand-soft)}
+.mname.on .mck{background:var(--brand);border-color:var(--brand)}
+.mname.on .mck::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(42deg)}
+.mnone{grid-column:1/-1;padding:26px 10px}
+.mplace{border-top:1px solid var(--line2)}
+.mconfirm{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line2);margin:8px -16px 0;padding:10px 16px;border-radius:0 0 var(--radius) var(--radius);z-index:2}
+.mconfirm span{font-size:12.5px;color:var(--sub)}
+.mconfirm span b{color:var(--ink)}
+.mconfirm .btn{width:auto;margin:0;height:40px;padding:0 22px;font-size:14px}
+.mconfirm .btn[disabled]{opacity:.45}
+
+.mealrecs{margin-top:12px}
+.mealrecs h3{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mreclist{display:flex;flex-direction:column;max-height:260px;overflow:auto;margin-top:6px}
+.mrec{display:flex;align-items:center;gap:8px;padding:7px 2px;border-top:1px solid var(--line2);font-size:13px;flex-wrap:wrap}
+.mrec:first-child{border-top:0}
+.mrec-n{font-weight:500;min-width:66px}
+.mrec-meta{font-size:11.5px;color:var(--faint);flex:1;min-width:90px}
+.mrec-del{width:auto;margin:0;height:26px;padding:0 9px;color:var(--danger);border-color:#EFC9C9}
+
+.mealsum{margin-top:12px}
+.mealtbl th,.mealtbl td{text-align:center;padding:8px 10px}
+.mealtbl th:first-child,.mealtbl td:first-child{text-align:left}
+.mealtbl .mdaycell em{font-style:normal;font-size:11px;color:var(--faint);margin-left:4px}
+.mealtbl td.moff{color:var(--faint)}
+.msum{display:inline-flex;align-items:baseline;gap:2px;min-width:58px;justify-content:center;border:1px solid var(--line);background:#fff;border-radius:8px;height:32px;padding:0 10px;cursor:pointer;color:var(--sub)}
+.msum b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
+.msum em{font-style:normal;font-size:11px;color:var(--faint)}
+.msum.has{background:var(--ok-soft);border-color:#CBE8DC}
+.msum.has b{color:var(--ok)}
+.msum.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
+.msum:hover{border-color:var(--brand)}
+.msumtot{font-size:12.5px;color:var(--sub)}
+.mealtbl tfoot td{font-size:12.5px;color:var(--sub);background:var(--line2);font-weight:600}
+@media(max-width:820px){
+  .mlab{flex-basis:100%;padding-top:0}
+  .mnames{grid-template-columns:repeat(auto-fill,minmax(128px,1fr));max-height:360px}
+  .mnames-h .searchq{width:100%}
+  .mealpick{padding-left:12px;padding-right:12px}
+  .mconfirm{margin:8px -12px 0;padding:10px 12px}
+}

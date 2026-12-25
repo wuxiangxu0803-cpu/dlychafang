@@ -2,7 +2,7 @@
 
 > 一套给冬令营现场用的查房工具：4 位队长用手机逐房登记，生活老师用手机登记报到，后台实时看全营进度、异常、换房与导出。
 > 本文档集是这套系统的**唯一权威说明**，记录它为什么长成现在这样、代码怎么组织、哪些东西可以复用、以及每一轮迭代踩过什么坑。
-> 当前基线：**2026-12-25 下午（迭代 92 已上线：页面 1,030,901 字节 md5 `d060527a…`，`server.py` 17,413 字节不变；营员名单页右上角加「导出 Excel」——`views.js` 抽 `memFiltered()` 共用筛选、`memExport()` 调 `expQuickXlsx("营员名单", …)`、`memWidthOf(c)` 列宽；导出页面 35 列 × 当前筛选结果，有搜索文件名带「-筛选」；备份 `www/index.html.bak-r91`）；此前迭代 91：页面 1,029,171 字节 md5 `00b84c06…`，`server.py` 不变；支持共同队长（`leader_name` 可用「、」分隔多人，「李波、董伟佳」共同负责 27-4；`core.js` `LEADER_SPLIT_RE / leaderNameList / leaderHas`，`leader.js` `ldBuild`、`arrivals.js` `clearArrival`、`leave.js` `clearLeave`、`periodHasMine` 按人匹配；`accounts.js` `leaderStat`/`syncLeaderRolesFromRoster` 与 `views.js` `statsOf`/`memDatalists` 拆人）+ 27-4 重传 v3（66 人 / 28 间房，5 人未分房、7 人不住宿，叶颢润移回 27-3）；备份 `www/index.html.bak-r90`；此前迭代 90：页面 1,028,473 字节 md5 `6d2cc7b9…`，支持重叠期并存（多期同时进行中；`core.js` `openPeriods()` / `ensureOpenPeriod(acc)` 取代 `forceLeaderActive` / `VIEW_MANUAL_KEY` / `paintPeriodBar`；`shell.html` 手机端顶部期次条 `#ldPbar/#tPbar`；`views.js` 期管理多期进行中卡片、新建仅自动存档已结束旧期、`设为进行中` 不再互斥、`archivePeriod` 同步本地 `PERIODS`；admin 队长视图按当前进行中期看全量，仅存档期切回最新）；备份 `www/index.html.bak-r89`；此前迭代 89：页面 1,023,044 字节 md5 `91d9003a…`，查房状态新增「离营」。
+> 当前基线：**2026-12-25 傍晚（迭代 93 已上线：页面 1,075,845 字节 md5 `f54bfc00…`，`server.py` 17,507 字节 md5 `95e29844…`（`TABLES` 21 张 + `fy_meal_roster.extra`）；后台左侧新增一级分组「用餐类 → 用餐统计」——第 31 个权限点 `meal.manage`「用餐管理」（已授 `xtt`），新增 `src/meal.js`（830 行）与新表 `fy_meal_roster` / `fy_meal_records`；上传本期用餐名单 + 按日期 / 餐次 / 人名多选 / 用餐地点 6 选 1 单选登记，确认后自动刷新、已登记不再出现，可撤销、汇总可点数字跳转、往期只读；备份 `www/index.html.bak-r92`（1,030,901 字节）、`server.py.bak-r92`、`chafang.db.bak-20261225-before-r93`）；此前迭代 92：页面 1,030,901 字节 md5 `d060527a…`，`server.py` 不变；营员名单页右上角加「导出 Excel」（`views.js` 抽 `memFiltered()` 共用筛选、`memExport()` 调 `expQuickXlsx("营员名单", …)`、`memWidthOf(c)` 列宽；导出页面 35 列 × 当前筛选结果，有搜索文件名带「-筛选」；备份 `www/index.html.bak-r91`）；此前迭代 91：页面 1,029,171 字节 md5 `00b84c06…`，支持共同队长（`leader_name` 可用「、」分隔多人，「李波、董伟佳」共同负责 27-4；`core.js` `LEADER_SPLIT_RE / leaderNameList / leaderHas`，`leader.js` `ldBuild`、`arrivals.js` `clearArrival`、`leave.js` `clearLeave`、`periodHasMine` 按人匹配；`accounts.js` `leaderStat`/`syncLeaderRolesFromRoster` 与 `views.js` `statsOf`/`memDatalists` 拆人）+ 27-4 重传 v3；备份 `www/index.html.bak-r90`；此前迭代 90：页面 1,028,473 字节 md5 `6d2cc7b9…`，支持重叠期并存（`core.js` `openPeriods()` / `ensureOpenPeriod(acc)`、`paintPeriodBar`；`shell.html` `#ldPbar/#tPbar`；`views.js` 期管理多期卡片）；备份 `www/index.html.bak-r89`；此前迭代 89：页面 1,023,044 字节 md5 `91d9003a…`，查房状态新增「离营」。
 
 ---
 
@@ -11,11 +11,11 @@
 | 项目 | 内容 |
 |---|---|
 | 业务 | 100 名营员 / 32 间房 / 16 位生活老师 / 4 位队长，一期 5–6 晚 |
-| 形态 | 单页 H5，**一个自包含 HTML 文件**（约 1,007 KB / 1,030,901 字节（迭代 92 线上），零外部请求），PC 后台 + 手机队长端 + 手机生活老师端在同一文件里按角色分流 |
+| 形态 | 单页 H5，**一个自包含 HTML 文件**（约 1,050 KB / 1,075,845 字节（迭代 93 线上），零外部请求），PC 后台 + 手机队长端 + 手机生活老师端在同一文件里按角色分流 |
 | 后端 | **自托管**：阿里云轻量服务器 + nginx（HTTP 80 / 32221）+ Python/SQLite 兼容数据服务（`server/server.py`），前端仍按原 `.cloud/database/rest` 接口访问（迭代 34 迁入） |
 | 登录 | 姓名 + 密码，PBKDF2-SHA256（10 万次）；HTTP 非安全上下文下用纯 JS 回退实现，结果一致；首次登录强制改密 |
-| 数据 | SQLite 19 张在用表（业务 15 + 配置 4），业务表都带 `period_id`，一期一份数据（`fy_statuses` / `fy_status_notes` / `fy_room_kinds` 是全局配置除外；`fy_switches` 按期存开关、刷新时间与导师查询可见字段 `tq_fields`）；`fy_members.extra` 存宽表同步来的扩展列（JSON）；`fy_departures` 存返程方式与离营时间；`fy_pickups` 存来程登记（每个孩子一条 `plan_*`）；`fy_wages` 存每人每天白天/夜间工资（**按月**：`month=YYYY-MM` + `day`）；`fy_staff` 存人员联系方式补充与工资系数（系统抓不到电话的人手填后记住；`coef` 列 = 工资表「系数」列手填，迭代 75） |
-| 代码 | `src/` 13 个文件（10 个业务模块 + 外壳 + 样式 + 构建脚本）共约 13,736 行；`python src/build.py` 打成 `index.html`（迭代 92 线上 1,030,901 字节，md5 `d060527a…`） |
+| 数据 | SQLite 21 张在用表（业务 17 + 配置 4；迭代 93 加 `fy_meal_roster` 用餐名单 / `fy_meal_records` 用餐登记），业务表都带 `period_id`，一期一份数据（`fy_statuses` / `fy_status_notes` / `fy_room_kinds` 是全局配置除外；`fy_switches` 按期存开关、刷新时间与导师查询可见字段 `tq_fields`）；`fy_members.extra` 存宽表同步来的扩展列（JSON）；`fy_departures` 存返程方式与离营时间；`fy_pickups` 存来程登记（每个孩子一条 `plan_*`）；`fy_wages` 存每人每天白天/夜间工资（**按月**：`month=YYYY-MM` + `day`）；`fy_staff` 存人员联系方式补充与工资系数（系统抓不到电话的人手填后记住；`coef` 列 = 工资表「系数」列手填，迭代 75） |
+| 代码 | `src/` 14 个文件（11 个业务模块 + 外壳 + 样式 + 构建脚本）共约 14,660 行；`python src/build.py` 打成 `index.html`（迭代 93 线上 1,075,845 字节，md5 `f54bfc00…`） |
 | 线上 | **http://dly.wanlonghuaxue.com/**（80，主；A 记录待改到 `47.92.205.226`）· http://47.92.205.226/（80，IP 直连已通）· http://47.92.205.226:32221/（备，需控制台放行 32221）· 仅 HTTP，不开 443；线上页面为迭代 78 版 989,263 字节（md5 `821b8ed0…`），`server.py` 17,413 字节（md5 `d40ae38e…`） |
 | 服务器 | 新轻量应用服务器 `b6919dc298b54a8dabc371e70d632f45`（IP `47.92.205.226`，2C1G/30G，到期 2027-01-17）；旧机 `b6959749…`（`39.98.73.25`）因阿里云活动风控已锁定停用 |
 
@@ -59,17 +59,17 @@ cd "E:/wordbuddy产物/2026-12-16-13-14-24/chafang" && python src/build.py
                 27-2：35 人 / 19 间房 / 27 条住宿 / 175 条查房记录 / 2 条房间问题；报到 / 来程 / 返程离营 / 工资四表已清零（12/17 21:51）；fy_staff 15 行；线上库 524,288 字节（迭代 53 迁移后）
                 27-3 的 62 间房 teacher_name / teacher_phone 全有值（迁移时从同老师旧房间 / fy_staff 补齐）；extra.coach_phone 待重导带教练电话列的表；飞龙 802 混挂陈通达 / 张腾乐
 账号            37 个（管理员 1 + 管理账号 xtt + 队长 4：李波 / 董伟佳 / 王燕淼 / 许婷婷 + 生活老师 29 + 新增 2）/ 权限行 37 条（xtt 27 项，除 `perm.assign` 外全有）
-后台菜单        概览 ｜ 管理类（期管理·导入名单·账号与权限·状态与提示词·开关控制·工资查询·导出表格）｜ 导师类（导师房间查询·来程登记·报到登记·返程方式·离营登记）｜ 队长类（空组）｜ 房间类（房间与分房·营员名单·查房进度·换房）｜ 操作日志
-权限点          28 个（期管理、导入名单、房间与分房、登记换房、账号与权限、分配权限 `perm.assign`、状态与提示词、工资查询、开关控制、导出表格、导出工资、全营进度、清空重来、修改记录、删除记录、撤销登记、操作日志、本队查房、报到总览、登记报到、清空离营 `leave.clear`、清除登记状态 `status.clear`、修改营员名单 `member.edit`、报到处导师查询 `mentor.lookup`、导师房间查询 `mentor.rooms`、来程登记 `mentor.pickup`、返程方式 `mentor.return`、离营登记 `mentor.leave`）；生活老师不占权限点，数据范围靠 `bind_key`；`perm.assign` 只有 admin 有（`xtt` 缺此项），`mentor.lookup` / 导师类 4 项 / `status.clear` / `member.edit` 等默认不授、由管理员在账号弹窗按人勾选
+后台菜单        概览 ｜ 管理类（期管理·导入名单·账号与权限·状态与提示词·开关控制·工资查询·导出表格）｜ 导师类（导师房间查询·来程登记·报到登记·返程方式·离营登记）｜ 队长类（空组）｜ 房间类（房间与分房·营员名单·查房进度·换房）｜ 用餐类（用餐统计）｜ 操作日志
+权限点          31 个（期管理、导入名单、房间与分房、登记换房、账号与权限、分配权限 `perm.assign`、状态与提示词、工资查询、开关控制、导出表格、导出工资、全营进度、清空重来、修改记录、删除记录、撤销登记、操作日志、本队查房、报到总览、登记报到、清空离营 `leave.clear`、清除登记状态 `status.clear`、修改营员名单 `member.edit`、报到处导师查询 `mentor.lookup`、导师房间查询 `mentor.rooms`、来程登记 `mentor.pickup`、返程方式 `mentor.return`、离营登记 `mentor.leave`、我的工资 `wage.own`、营员查询 `kid.search`、用餐管理 `meal.manage`）；生活老师不占权限点，数据范围靠 `bind_key`；`perm.assign` 只有 admin 有（`xtt` 缺此项），`mentor.lookup` / 导师类 4 项 / `status.clear` / `member.edit` 等默认不授、由管理员在账号弹窗按人勾选
 房间唯一键      楼阁 + 房号：前端业务键 `楼阁|房号`（`roomKey` / `roomKeyOf`），库主键 `期-楼阁-房号`（`fy_rooms.id`，`roomIdOf`），显示「楼阁 房号」（`roomKeyLabel` / `roomDisplay`）；`DB.roomMap` / `DB.roomByNo` 兜底老数据；迁移脚本 `deploy/migrate_r53_roomkey.py`
 开关            表 fy_switches（每期每个 key 一行）：check 查房（查房开启/查房完毕）、arrive 报到（开始报到/报到完毕）；默认完毕
 刷新时间        fy_switches 同表 key=rt_admin(后台 60) / rt_leader(队长 60) / rt_teacher(老师 90)，秒，范围 5–3600，按当前期保存
 导师可见字段    fy_switches key=tq_fields（JSON 数组，34 项可选，默认 5 项：姓名/性别/年龄/楼阁/房号；5 项敏感：证件号、营员手机号、监护人有效证件号、教练联系方式、订单号）
 导出表          6 张（①营员每天状态 / ②房间问题 / ③每晚明细 / ④异常汇总 / ⑤换房记录 需 `export.data`；⑥工资 需 `wage.export`，按月导出，导出页可选月份）
-数据服务        systemd chafang-api（127.0.0.1:8787）→ SQLite /opt/chafang/data/chafang.db；server.py 17,413 字节 md5 d40ae38e…（迭代 48 起未变）
+数据服务        systemd chafang-api（127.0.0.1:8787）→ SQLite /opt/chafang/data/chafang.db；server.py 17,507 字节 md5 95e29844…（迭代 93 改：`TABLES` 21 张加 `fy_meal_roster` / `fy_meal_records`、`JSON_COLS` 加 `fy_meal_roster.extra`）
 访问地址        http://dly.wanlonghuaxue.com/（80）· http://47.92.205.226/（80）· http://47.92.205.226:32221/（备）
-线上产物        1,030,901 字节 md5 d060527aa432d8a07e70205855306b1a（迭代 92，12/25 下午上线；server.py 无改动；27-4 67 人 / 29 间房全部队长「李波、董伟佳」，金龙 605 叶颢润，宋子末归闫晓春；27-3 仍 125 人 / 56 间房）
-备份            www/index.html.bak-r91（迭代 92 前）；www/index.html.bak-r90（迭代 91 前）；www/index.html.bak-r89（迭代 90 前）；www/index.html.bak-r88（迭代 89 前）；www/index.html.bak-r87（迭代 88 前）；www/index.html.bak-r86（迭代 87 前）；www/index.html.bak-r85（迭代 86 前）；www/index.html.bak-r84（迭代 85 前）；www/index.html.bak-r83（迭代 84 前）；www/index.html.bak-r82（迭代 83 前）；www/index.html.bak-r81 / chafang.db.bak-20261221-before-r82（迭代 82 前）；www/index.html.bak-r80（迭代 81 前）；www/index.html.bak-r79（迭代 80 前）；www/index.html.bak-r78 / chafang.db.bak-20261221-before-r79（迭代 79 前）；www/index.html.bak-r77 / chafang.db.bak-20261221-before-r78（迭代 78 前）；www/index.html.bak-r76 / chafang.db.bak-20261221-before-r77（迭代 77 前）；www/index.html.bak-r75 / chafang.db.bak-20261221-before-r76（迭代 76 前）
+线上产物        1,075,845 字节 md5 f54bfc00fb05b3578b3dbfac34aac709（迭代 93，12/25 傍晚上线；server.py 17,507 字节 md5 95e2984496305056a8912f35555e060f；线上库新建 `fy_meal_roster` / `fy_meal_records`、`xtt` 补 `meal.manage`；27-4 67 人 / 29 间房全部队长「李波、董伟佳」，金龙 605 叶颢润，宋子末归闫晓春；27-3 仍 125 人 / 56 间房）
+备份            www/index.html.bak-r92（迭代 93 前）；www/index.html.bak-r91（迭代 92 前）；www/index.html.bak-r90（迭代 91 前）；www/index.html.bak-r89（迭代 90 前）；www/index.html.bak-r88（迭代 89 前）；www/index.html.bak-r87（迭代 88 前）；www/index.html.bak-r86（迭代 87 前）；www/index.html.bak-r85（迭代 86 前）；www/index.html.bak-r84（迭代 85 前）；www/index.html.bak-r83（迭代 84 前）；www/index.html.bak-r82（迭代 83 前）；www/index.html.bak-r81 / chafang.db.bak-20261221-before-r82（迭代 82 前）；www/index.html.bak-r80（迭代 81 前）；www/index.html.bak-r79（迭代 80 前）；www/index.html.bak-r78 / chafang.db.bak-20261221-before-r79（迭代 79 前）；www/index.html.bak-r77 / chafang.db.bak-20261221-before-r78（迭代 78 前）；www/index.html.bak-r76 / chafang.db.bak-20261221-before-r77（迭代 77 前）；www/index.html.bak-r75 / chafang.db.bak-20261221-before-r76（迭代 76 前）
 ```
 
 ## 5. 改动纪律

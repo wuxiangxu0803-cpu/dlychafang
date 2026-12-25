@@ -99,6 +99,20 @@ CREATE TABLE IF NOT EXISTS fy_staff (
   id TEXT PRIMARY KEY, name TEXT, role TEXT, phone TEXT,
   updated_at TEXT, updated_by TEXT
 );
+CREATE TABLE IF NOT EXISTS fy_meal_roster (
+  id TEXT PRIMARY KEY, period_id TEXT, seq INTEGER, name TEXT,
+  room_no TEXT, house TEXT, teacher_name TEXT, note TEXT,
+  extra TEXT, created_at TEXT, created_by TEXT
+);
+CREATE TABLE IF NOT EXISTS fy_meal_records (
+  id TEXT PRIMARY KEY, period_id TEXT, day TEXT, meal TEXT,
+  roster_id TEXT, name TEXT, place TEXT,
+  by_id TEXT, by_name TEXT, at_time TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_meal_roster_period ON fy_meal_roster(period_id);
+CREATE INDEX IF NOT EXISTS idx_meal_records_period ON fy_meal_records(period_id);
+CREATE INDEX IF NOT EXISTS idx_meal_records_day ON fy_meal_records(period_id, day, meal);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_meal_records ON fy_meal_records(period_id, day, meal, roster_id);
 CREATE INDEX IF NOT EXISTS idx_departures_period ON fy_departures(period_id);
 CREATE INDEX IF NOT EXISTS idx_departures_member ON fy_departures(member_id);
 CREATE INDEX IF NOT EXISTS idx_pickups_period ON fy_pickups(period_id);
