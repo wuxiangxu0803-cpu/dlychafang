@@ -176,10 +176,16 @@ async function mealReloadRecords(){
 function viewMeal(){
   if(!can("meal.manage")) return '<div class="empty"><b>没有权限</b>找管理员在「账号与权限」里开「用餐管理」这一项</div>';
   var days = dayList(PERIOD.start, PERIOD.end);
-  return '<div class="hd"><div><h2>用餐统计</h2><p>' + esc(PERIOD.label) + " · " + esc(PERIOD.start) + " 至 " + esc(PERIOD.end) +
+  /* 迭代 96：上传名单 / 导出 Excel 都收进页头，各一个按钮（上传卡不再占页面，点按钮弹窗上传） */
+  var ops = '<div class="mealops" id="mealOps">' +
+    (!PERIOD.ro ? '<button type="button" class="btn sm" id="mealUpBtn" data-mupopen="1">上传名单</button>' : '') +
+    '<button type="button" class="btn sm" id="mealSumExp" data-mexp="1" title="导出 3 个工作表：用餐汇总 / 地点汇总 / 用餐明细">导出 Excel</button>' +
+    '</div>';
+  return '<div id="mealRoot"><div class="hd mealhd"><div><h2>用餐统计</h2><p>' + esc(PERIOD.label) + " · " + esc(PERIOD.start) + " 至 " + esc(PERIOD.end) +
     (days.length ? " · 共 " + days.length + " 天" : "") +
-    " · 统计第一天晚餐到最后一天午餐（首日仅晚餐、末日仅早午餐，中间每天早 / 午 / 晚）</p></div></div>" +
-    '<div id="mealBox"><div class="card"><p class="sub">正在读取用餐数据…</p></div></div>';
+    " · 统计第一天晚餐到最后一天午餐（首日仅晚餐、末日仅早午餐，中间每天早 / 午 / 晚）</p>" +
+    '<p class="mstat" id="mealRosterInfo"></p></div>' + ops + "</div>" +
+    '<div id="mealBox"><div class="card"><p class="sub">正在读取用餐数据…</p></div></div></div>';
 }
 function wireMeal(){
   if(!can("meal.manage")) return;
@@ -187,10 +193,11 @@ function wireMeal(){
     mealResetState();
     MEAL.period = PERIOD.id;
   }
-  var box = $("mealBox");
-  if(box && !box.__wired){
-    box.__wired = 1;
-    mealBind(box);
+  var root = $("mealRoot") || $("mealBox");
+  if(root && !root.__wired){
+    root.__wired = 1;
+    MEAL.upOpen = false; MEAL.pending = null; MEAL.upErr = "";
+    mealBind(root);
   }
   if(MEAL.loaded) mealPaint();
   else mealLoad();
@@ -212,35 +219,53 @@ function mealPaint(){
     return;
   }
   mealEnsureSel();
-  var h = mealUpCardHtml();
+  var h = "";
   if(PERIOD.ro) h += mealArchiveCardHtml();
   else h += mealPickCardHtml() + mealRecCardHtml();
   h += mealSumCardHtml();
+  h += '<div id="mealUpWrap"></div>';
   box.innerHTML = h;
   if(!PERIOD.ro){
     mealPaintNames();
     mealSyncPlace();
     mealSyncConfirm();
   }
+  mealPaintHead();
+  mealPaintUpload();
 }
 
-/* ---------- ① 上传本期用餐名单 ---------- */
-function mealUpCardHtml(){
+/* ---------- ① 上传本期用餐名单（迭代 96：页头一个按钮 + 弹窗，不再占页面） ---------- */
+function mealRosterStatText(){
   var n = (MEAL.roster || []).length;
+  if(PERIOD.ro) return n ? ("往期用餐名单 " + n + " 人（存档只读）") : "往期没有上传用餐名单";
+  if(!n) return "还没有上传本期用餐名单";
   var lastAt = "", lastBy = "";
   (MEAL.roster || []).forEach(function(r){
     if(r.created_at && String(r.created_at) > lastAt){ lastAt = r.created_at; lastBy = r.created_by || ""; }
   });
-  var sub;
-  if(PERIOD.ro) sub = n ? ("共 " + n + " 人 · 往期存档只读") : "往期没有上传用餐名单";
-  else if(n) sub = "已上传 " + n + " 人" + (lastAt ? " · 最近上传 " + esc(fmtTime(lastAt)) + (lastBy ? " · " + esc(lastBy) : "") : "") + " · 下面点选按这一份名单来";
-  else sub = "还没有上传本期用餐名单（单独上传，不影响查房名单）";
-  var btn = (!PERIOD.ro && n)
-    ? '<button type="button" class="btn sm" id="mealUpBtn" data-mupopen="1">' + (MEAL.pending ? "取消" : (MEAL.upOpen ? "收起" : "重新上传名单")) + "</button>"
-    : "";
-  return '<div class="card mealup" id="mealUpCard"><div class="mealup-h"><div>' +
-      '<h3>本期用餐名单 <span class="tag b">' + n + ' 人</span></h3><p class="sub">' + sub + "</p></div>" + btn +
-    '</div><div id="mealUpBox">' + mealUpBoxHtml() + "</div></div>";
+  return "本期用餐名单 " + n + " 人" + (lastAt ? " · 最近上传 " + fmtTime(lastAt) + (lastBy ? " · " + lastBy : "") : "");
+}
+function mealPaintHead(){
+  var info = $("mealRosterInfo");
+  if(info) info.textContent = mealRosterStatText();
+  var hb = $("mealUpBtn");
+  if(hb) hb.textContent = (MEAL.roster || []).length ? "重传名单" : "上传名单";
+}
+function mealUpModalHtml(){
+  if(PERIOD.ro || !MEAL.upOpen) return "";
+  var n = (MEAL.roster || []).length;
+  var sub = n
+    ? "本期已有名单 " + n + " 人" + ((MEAL.records || []).length ? "、用餐登记 " + MEAL.records.length + " 条" : "") +
+      "；重新导入会替换名单，已登记的记录保留（同名的仍算已登记）。"
+    : "单独上传，不影响查房名单；支持 Excel / CSV，也可以直接粘贴姓名。";
+  return '<div class="mealmodal" id="mealUpModal">' +
+    '<div class="mealmodal-bg" data-mupclose="1"></div>' +
+    '<div class="mealmodal-card" role="dialog" aria-modal="true" aria-label="上传本期用餐名单">' +
+      '<div class="mealmodal-h"><h3>上传本期用餐名单 <span class="tag b">' + n + ' 人</span></h3>' +
+      '<button type="button" class="btn sm" data-mupclose="1">关闭</button></div>' +
+      '<p class="mealmodal-sub">' + sub + '</p>' +
+      '<div id="mealUpBox">' + mealUpBoxHtml() + "</div>" +
+    "</div></div>";
 }
 function mealUpBoxHtml(){
   if(PERIOD.ro) return "";
@@ -263,7 +288,6 @@ function mealUpBoxHtml(){
         '<button type="button" class="btn sm" data-mupcancel="1"' + (MEAL.busy ? " disabled" : "") + ">取消</button></div>";
     return h + preview;
   }
-  if(!(MEAL.upOpen || !MEAL.roster.length)) return "";
   h += '<div class="drop meal-drop" id="mealDrop"><b>点这里选文件，或把表格拖进来</b>' +
     '支持 .xlsx / .xls / .csv；会自动识别「姓名」列（有房号 / 楼阁 / 生活老师 / 备注列也一并带出），没有表头就按姓名列读' +
     '<input type="file" id="mealFile" accept=".xlsx,.xls,.csv" style="display:none"></div>' +
@@ -274,10 +298,10 @@ function mealUpBoxHtml(){
   return h;
 }
 function mealPaintUpload(){
-  var up = $("mealUpBox");
-  if(up) up.innerHTML = mealUpBoxHtml();
+  var wrap = $("mealUpWrap");
+  if(wrap) wrap.innerHTML = mealUpModalHtml();
   var hb = $("mealUpBtn");
-  if(hb) hb.textContent = MEAL.pending ? "取消" : (MEAL.upOpen ? "收起" : "重新上传名单");
+  if(hb) hb.textContent = (MEAL.roster || []).length ? "重传名单" : "上传名单";
 }
 
 /* ---------- ② 选日期 / 餐次 / 人名 / 地点 / 确认 ---------- */
@@ -301,7 +325,10 @@ function mealPaintNames(){
   var avail = mealFilteredAvail();
   var all = mealAvailList();
   if(!MEAL.roster.length){
-    box.innerHTML = '<div class="empty mnone"><b>还没有本期用餐名单</b>先在上面上传名单，下面才会出现人名</div>';
+    box.innerHTML = PERIOD.ro
+      ? '<div class="empty mnone"><b>这一期没有上传用餐名单</b>往期存档只读</div>'
+      : '<div class="empty mnone"><b>还没有本期用餐名单</b>点右上角「上传名单」上传后，下面才会出现人名 ' +
+        '<button type="button" class="btn sm" data-mupopen="1">上传名单</button></div>';
   }else if(!all.length){
     box.innerHTML = '<div class="empty mnone"><b>这一餐所有已上传的人都已经选过了</b>可以换一个日期或餐次继续；选错了在下面「已登记」里撤销</div>';
   }else if(!avail.length){
@@ -428,9 +455,8 @@ function mealArchiveCardHtml(){
 function mealSumCardHtml(){
   var days = dayList(PERIOD.start, PERIOD.end);
   if(!days.length) return "";
-  var h = '<div class="card mealsum" id="mealSumCard"><div class="mealup-h"><div><h3>本期用餐汇总</h3>' +
-    '<p class="sub">按「日期 × 餐次」统计已登记人数；点数字可以直接跳到那一餐查看或继续登记</p></div>' +
-    '<button type="button" class="btn sm" id="mealSumExp" data-mexp="1" title="导出 3 个工作表：用餐汇总 / 地点汇总 / 用餐明细">导出 Excel</button></div>' +
+  var h = '<div class="card mealsum" id="mealSumCard"><h3>本期用餐汇总</h3>' +
+    '<p class="sub">按「日期 × 餐次」统计已登记人数；点数字可以直接跳到那一餐查看或继续登记（导出在上方「导出 Excel」）</p>' +
     '<div class="tblwrap"><table class="mealtbl"><thead><tr><th>日期</th>' +
     MEAL_KINDS.map(function(k){ return "<th>" + esc(k.t) + "</th>"; }).join("") + "<th>当日合计</th></tr></thead><tbody>";
   var totals = { breakfast: 0, lunch: 0, dinner: 0 };
@@ -734,6 +760,7 @@ async function mealDoImport(){
     toast("已导入本期用餐名单 " + rows.length + " 人", "ok");
   }catch(e){
     MEAL.busy = false;
+    MEAL.upOpen = true;
     MEAL.upErr = "导入失败：" + ((e && e.message) || "网络异常");
     try{ MEAL.roster = mealSortRoster(await sel("fy_meal_roster", "period_id", pid)); }catch(e2){}
     try{ await mealReloadRecords(); }catch(e3){}
@@ -828,9 +855,14 @@ function mealBind(box){
     if(t.id === "mealFile" || (t.tagName === "INPUT" && t.type === "file")) return;
     var v;
     if(upAttr(t, box, "data-mupopen") != null){
+      if(MEAL.busy || PERIOD.ro) return;
+      MEAL.upOpen = true; MEAL.upErr = "";
+      mealPaintUpload();
+      return;
+    }
+    if(upAttr(t, box, "data-mupclose") != null){
       if(MEAL.busy) return;
-      if(MEAL.pending){ MEAL.pending = null; MEAL.upErr = ""; }
-      else { MEAL.upOpen = !MEAL.upOpen; MEAL.upErr = ""; }
+      MEAL.upOpen = false; MEAL.upErr = "";
       mealPaintUpload();
       return;
     }
