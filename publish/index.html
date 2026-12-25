@@ -1939,14 +1939,33 @@ function roleLabel(){
   if(auth.role === "leader") return "队长";
   return "账号";
 }
+/* 迭代 91：共同队长 —— leader_name 可用「、/,，;/／」分隔多人（如「李波、董伟佳」），
+   队长端按本人绑定名匹配任一即算自己的队；单队长老数据结果不变 */
+var LEADER_SPLIT_RE = /[、,，\/／;；|]+/;
+function leaderNameList(m){
+  var raw = (m && typeof m === "object") ? m.leader_name : m;
+  var out = [];
+  String(raw == null ? "" : raw).split(LEADER_SPLIT_RE).forEach(function(s){
+    s = String(s).replace(/^[\s\u3000]+|[\s\u3000]+$/g, "");
+    if(s && out.indexOf(s) < 0) out.push(s);
+  });
+  return out;
+}
+function leaderHas(m, name){
+  var n = String(name == null ? "" : name).replace(/^[\s\u3000]+|[\s\u3000]+$/g, "");
+  if(!n) return false;
+  return leaderNameList(m).indexOf(n) >= 0;
+}
 /* 迭代 90：重叠期并存 —— 手机端（队长 / 生活老师）只能进「进行中」的期；
    多期同时进行时，优先落到本人（名下孩子）所在的那期，并可在顶部期次条切换 */
 async function periodHasMine(pid, role, bind){
   try{
     var rows = await sel("fy_members", "period_id", pid);
-    var col = role === "teacher" ? "teacher_name" : "leader_name";
     for(var i = 0; i < rows.length; i++){
-      if(!rows[i].deleted && String(rows[i][col] || "").trim() === bind) return true;
+      if(rows[i].deleted) continue;
+      if(role === "teacher"){
+        if(String(rows[i].teacher_name || "").trim() === bind) return true;
+      }else if(leaderHas(rows[i], bind)) return true;
     }
   }catch(e){}
   return false;
@@ -2286,7 +2305,7 @@ function membersOfRoom(keyOrNo){
 function leadersOfRoom(keyOrNo){
   var s = [];
   membersOfRoom(keyOrNo).forEach(function(m){
-    if(m.leader_name && s.indexOf(m.leader_name) < 0) s.push(m.leader_name);
+    leaderNameList(m).forEach(function(n){ if(s.indexOf(n) < 0) s.push(n); });
   });
   return s;
 }
@@ -2773,7 +2792,7 @@ async function clearArrival(mid, actor){
   if(PERIOD.ro) throw new Error("这是往期存档，只能看不能改");
   if(actor){
     if(actor.role === "leader"){
-      if(String(m.leader_name || "").trim() !== String(actor.bind_key || actor.name || "").trim())
+      if(!leaderHas(m, actor.bind_key || actor.name || ""))
         throw new Error("这个孩子不在你队里，清空不了");
     }else if(actor.role !== "admin" && actor.role !== "teacher" &&
       !(actor.role === "staff" && (can("arrive.manage") || can("status.clear")))){
@@ -3348,7 +3367,7 @@ function statsOf(){
   m.forEach(function(x){
     if(x.house) houses[x.house] = 1;
     if(x.teacher_name) teachers[x.teacher_name] = 1;
-    if(x.leader_name) leaders[x.leader_name] = (leaders[x.leader_name] || 0) + 1;
+    leaderNameList(x).forEach(function(n){ leaders[n] = (leaders[n] || 0) + 1; });
     if(isNoStay(x)) noStay++;
     else if(!x.room_no) noRoom++;
     if(x.gender === "男") boys++; else if(x.gender === "女") girls++;
@@ -4464,7 +4483,7 @@ function memDatalists(){
   DB.members.forEach(function(m){
     if(m.house && hs.indexOf(m.house) < 0) hs.push(m.house);
     var tn = String(m.teacher_name || "").trim(); if(tn && ts.indexOf(tn) < 0) ts.push(tn);
-    var ln = String(m.leader_name || "").trim(); if(ln && ls.indexOf(ln) < 0) ls.push(ln);
+    leaderNameList(m).forEach(function(ln){ if(ls.indexOf(ln) < 0) ls.push(ln); });
   });
   function opts(a){ return a.map(function(x){ return '<option value="' + esc(x) + '"></option>'; }).join(""); }
   return '<datalist id="memHouses">' + opts(hs) + '</datalist><datalist id="memTeachers">' + opts(ts) +
@@ -5731,12 +5750,12 @@ function modalErr(msg){
 function leaderStat(){
   var m = {}, order = [];
   DB.members.forEach(function(x){
-    var n = x.leader_name;
-    if(!n) return;
-    if(!m[n]){ m[n] = { kids: 0, rooms: {}, houses: {} }; order.push(n); }
-    m[n].kids++;
-    if(x.room_no) m[n].rooms[roomKeyOf(x)] = 1;   /* 迭代 53：房间按 楼阁|房号 去重 */
-    if(x.house) m[n].houses[x.house] = 1;
+    leaderNameList(x).forEach(function(n){
+      if(!m[n]){ m[n] = { kids: 0, rooms: {}, houses: {} }; order.push(n); }
+      m[n].kids++;
+      if(x.room_no) m[n].rooms[roomKeyOf(x)] = 1;   /* 迭代 53：房间按 楼阁|房号 去重 */
+      if(x.house) m[n].houses[x.house] = 1;
+    });
   });
   return { map: m, order: order };
 }
@@ -6207,8 +6226,7 @@ async function syncLeaderRolesFromRoster(who){
   if(auth.me && !can("perm.assign")) return [];   /* 迭代 65：没有分配权限不自动升角色 / 补权限 */
   var leaders = [];
   (DB.members || []).forEach(function(m){
-    var n = String(m.leader_name || "").trim();
-    if(n && leaders.indexOf(n) < 0) leaders.push(n);
+    leaderNameList(m).forEach(function(n){ if(leaders.indexOf(n) < 0) leaders.push(n); });
   });
   if(!leaders.length) return [];
   var accs = [];
@@ -6800,7 +6818,7 @@ function ldBuild(){
   LD.kids = DB.members.filter(function(m){
     /* 迭代 88：admin 的队长视图 = 所有人的队长，看到本期全部孩子 */
     if(LD.all) return true;
-    return String(m.leader_name || "").trim() === LD.bind;
+    return leaderHas(m, LD.bind);
   });
   LD.byId = {};
   LD.kids.forEach(function(m){ LD.byId[m.id] = m; });
@@ -12370,7 +12388,7 @@ async function clearLeave(mid, actor, adminVia){
   var m = null;
   DB.members.forEach(function(x){ if(String(x.id) === String(mid)) m = x; });
   if(!m) throw new Error("找不到这个孩子");
-  if(actor && actor.role === "leader" && String(m.leader_name || "").trim() !== String(actor.bind_key || actor.name || "").trim())
+  if(actor && actor.role === "leader" && !leaderHas(m, actor.bind_key || actor.name || ""))
     throw new Error("这个孩子不在你队里，清空不了");
   var d = lvDep(mid);
   if(!d || !d.left_at) throw new Error("这个孩子现在不是已离营");

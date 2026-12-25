@@ -79,12 +79,12 @@ function modalErr(msg){
 function leaderStat(){
   var m = {}, order = [];
   DB.members.forEach(function(x){
-    var n = x.leader_name;
-    if(!n) return;
-    if(!m[n]){ m[n] = { kids: 0, rooms: {}, houses: {} }; order.push(n); }
-    m[n].kids++;
-    if(x.room_no) m[n].rooms[roomKeyOf(x)] = 1;   /* 迭代 53：房间按 楼阁|房号 去重 */
-    if(x.house) m[n].houses[x.house] = 1;
+    leaderNameList(x).forEach(function(n){
+      if(!m[n]){ m[n] = { kids: 0, rooms: {}, houses: {} }; order.push(n); }
+      m[n].kids++;
+      if(x.room_no) m[n].rooms[roomKeyOf(x)] = 1;   /* 迭代 53：房间按 楼阁|房号 去重 */
+      if(x.house) m[n].houses[x.house] = 1;
+    });
   });
   return { map: m, order: order };
 }
@@ -555,8 +555,7 @@ async function syncLeaderRolesFromRoster(who){
   if(auth.me && !can("perm.assign")) return [];   /* 迭代 65：没有分配权限不自动升角色 / 补权限 */
   var leaders = [];
   (DB.members || []).forEach(function(m){
-    var n = String(m.leader_name || "").trim();
-    if(n && leaders.indexOf(n) < 0) leaders.push(n);
+    leaderNameList(m).forEach(function(n){ if(leaders.indexOf(n) < 0) leaders.push(n); });
   });
   if(!leaders.length) return [];
   var accs = [];

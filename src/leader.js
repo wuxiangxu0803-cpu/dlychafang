@@ -142,7 +142,7 @@ function ldBuild(){
   LD.kids = DB.members.filter(function(m){
     /* 迭代 88：admin 的队长视图 = 所有人的队长，看到本期全部孩子 */
     if(LD.all) return true;
-    return String(m.leader_name || "").trim() === LD.bind;
+    return leaderHas(m, LD.bind);
   });
   LD.byId = {};
   LD.kids.forEach(function(m){ LD.byId[m.id] = m; });

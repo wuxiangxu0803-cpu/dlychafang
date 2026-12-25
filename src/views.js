@@ -481,7 +481,7 @@ function statsOf(){
   m.forEach(function(x){
     if(x.house) houses[x.house] = 1;
     if(x.teacher_name) teachers[x.teacher_name] = 1;
-    if(x.leader_name) leaders[x.leader_name] = (leaders[x.leader_name] || 0) + 1;
+    leaderNameList(x).forEach(function(n){ leaders[n] = (leaders[n] || 0) + 1; });
     if(isNoStay(x)) noStay++;
     else if(!x.room_no) noRoom++;
     if(x.gender === "男") boys++; else if(x.gender === "女") girls++;
@@ -1597,7 +1597,7 @@ function memDatalists(){
   DB.members.forEach(function(m){
     if(m.house && hs.indexOf(m.house) < 0) hs.push(m.house);
     var tn = String(m.teacher_name || "").trim(); if(tn && ts.indexOf(tn) < 0) ts.push(tn);
-    var ln = String(m.leader_name || "").trim(); if(ln && ls.indexOf(ln) < 0) ls.push(ln);
+    leaderNameList(m).forEach(function(ln){ if(ls.indexOf(ln) < 0) ls.push(ln); });
   });
   function opts(a){ return a.map(function(x){ return '<option value="' + esc(x) + '"></option>'; }).join(""); }
   return '<datalist id="memHouses">' + opts(hs) + '</datalist><datalist id="memTeachers">' + opts(ts) +

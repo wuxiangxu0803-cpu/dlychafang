@@ -235,7 +235,7 @@ async function clearArrival(mid, actor){
   if(PERIOD.ro) throw new Error("这是往期存档，只能看不能改");
   if(actor){
     if(actor.role === "leader"){
-      if(String(m.leader_name || "").trim() !== String(actor.bind_key || actor.name || "").trim())
+      if(!leaderHas(m, actor.bind_key || actor.name || ""))
         throw new Error("这个孩子不在你队里，清空不了");
     }else if(actor.role !== "admin" && actor.role !== "teacher" &&
       !(actor.role === "staff" && (can("arrive.manage") || can("status.clear")))){

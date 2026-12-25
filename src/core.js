@@ -777,14 +777,33 @@ function roleLabel(){
   if(auth.role === "leader") return "队长";
   return "账号";
 }
+/* 迭代 91：共同队长 —— leader_name 可用「、/,，;/／」分隔多人（如「李波、董伟佳」），
+   队长端按本人绑定名匹配任一即算自己的队；单队长老数据结果不变 */
+var LEADER_SPLIT_RE = /[、,，\/／;；|]+/;
+function leaderNameList(m){
+  var raw = (m && typeof m === "object") ? m.leader_name : m;
+  var out = [];
+  String(raw == null ? "" : raw).split(LEADER_SPLIT_RE).forEach(function(s){
+    s = String(s).replace(/^[\s\u3000]+|[\s\u3000]+$/g, "");
+    if(s && out.indexOf(s) < 0) out.push(s);
+  });
+  return out;
+}
+function leaderHas(m, name){
+  var n = String(name == null ? "" : name).replace(/^[\s\u3000]+|[\s\u3000]+$/g, "");
+  if(!n) return false;
+  return leaderNameList(m).indexOf(n) >= 0;
+}
 /* 迭代 90：重叠期并存 —— 手机端（队长 / 生活老师）只能进「进行中」的期；
    多期同时进行时，优先落到本人（名下孩子）所在的那期，并可在顶部期次条切换 */
 async function periodHasMine(pid, role, bind){
   try{
     var rows = await sel("fy_members", "period_id", pid);
-    var col = role === "teacher" ? "teacher_name" : "leader_name";
     for(var i = 0; i < rows.length; i++){
-      if(!rows[i].deleted && String(rows[i][col] || "").trim() === bind) return true;
+      if(rows[i].deleted) continue;
+      if(role === "teacher"){
+        if(String(rows[i].teacher_name || "").trim() === bind) return true;
+      }else if(leaderHas(rows[i], bind)) return true;
     }
   }catch(e){}
   return false;
@@ -1124,7 +1143,7 @@ function membersOfRoom(keyOrNo){
 function leadersOfRoom(keyOrNo){
   var s = [];
   membersOfRoom(keyOrNo).forEach(function(m){
-    if(m.leader_name && s.indexOf(m.leader_name) < 0) s.push(m.leader_name);
+    leaderNameList(m).forEach(function(n){ if(s.indexOf(n) < 0) s.push(n); });
   });
   return s;
 }

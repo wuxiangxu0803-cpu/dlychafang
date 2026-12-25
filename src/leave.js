@@ -936,7 +936,7 @@ async function clearLeave(mid, actor, adminVia){
   var m = null;
   DB.members.forEach(function(x){ if(String(x.id) === String(mid)) m = x; });
   if(!m) throw new Error("找不到这个孩子");
-  if(actor && actor.role === "leader" && String(m.leader_name || "").trim() !== String(actor.bind_key || actor.name || "").trim())
+  if(actor && actor.role === "leader" && !leaderHas(m, actor.bind_key || actor.name || ""))
     throw new Error("这个孩子不在你队里，清空不了");
   var d = lvDep(mid);
   if(!d || !d.left_at) throw new Error("这个孩子现在不是已离营");
