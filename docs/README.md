@@ -2,7 +2,7 @@
 
 > 一套给冬令营现场用的查房工具：4 位队长用手机逐房登记，生活老师用手机登记报到，后台实时看全营进度、异常、换房与导出。
 > 本文档集是这套系统的**唯一权威说明**，记录它为什么长成现在这样、代码怎么组织、哪些东西可以复用、以及每一轮迭代踩过什么坑。
-> 当前基线：**2026-12-25 上午（迭代 91 已上线：页面 1,029,171 字节 md5 `00b84c06…`，`server.py` 17,413 字节不变；支持共同队长（`leader_name` 可用「、」分隔多人，「李波、董伟佳」共同负责 27-4；`core.js` `LEADER_SPLIT_RE / leaderNameList / leaderHas`，`leader.js` `ldBuild`、`arrivals.js` `clearArrival`、`leave.js` `clearLeave`、`periodHasMine` 按人匹配；`accounts.js` `leaderStat`/`syncLeaderRolesFromRoster` 与 `views.js` `statsOf`/`memDatalists` 拆人）；线上 27-4 重传 `第四期分房表v3.xlsx` → 66 人 / 28 间房（5 人未分房、7 人不住宿，叶颢润移回 27-3）；备份 `www/index.html.bak-r90`）；此前迭代 90：页面 1,028,473 字节 md5 `6d2cc7b9…`，`server.py` 17,413 字节不变；支持重叠期并存（多期同时进行中；`core.js` `openPeriods()` / `ensureOpenPeriod(acc)` 取代 `forceLeaderActive` / `VIEW_MANUAL_KEY` / `paintPeriodBar`；`shell.html` 手机端顶部期次条 `#ldPbar/#tPbar`；`views.js` 期管理多期进行中卡片、新建仅自动存档已结束旧期、`设为进行中` 不再互斥、`archivePeriod` 同步本地 `PERIODS`；admin 队长视图按当前进行中期看全量，仅存档期切回最新）；备份 `www/index.html.bak-r89`；此前迭代 89：页面 1,023,044 字节 md5 `91d9003a…`，查房状态新增「离营」。
+> 当前基线：**2026-12-25 下午（迭代 92 已上线：页面 1,030,901 字节 md5 `d060527a…`，`server.py` 17,413 字节不变；营员名单页右上角加「导出 Excel」——`views.js` 抽 `memFiltered()` 共用筛选、`memExport()` 调 `expQuickXlsx("营员名单", …)`、`memWidthOf(c)` 列宽；导出页面 35 列 × 当前筛选结果，有搜索文件名带「-筛选」；备份 `www/index.html.bak-r91`）；此前迭代 91：页面 1,029,171 字节 md5 `00b84c06…`，`server.py` 不变；支持共同队长（`leader_name` 可用「、」分隔多人，「李波、董伟佳」共同负责 27-4；`core.js` `LEADER_SPLIT_RE / leaderNameList / leaderHas`，`leader.js` `ldBuild`、`arrivals.js` `clearArrival`、`leave.js` `clearLeave`、`periodHasMine` 按人匹配；`accounts.js` `leaderStat`/`syncLeaderRolesFromRoster` 与 `views.js` `statsOf`/`memDatalists` 拆人）+ 27-4 重传 v3（66 人 / 28 间房，5 人未分房、7 人不住宿，叶颢润移回 27-3）；备份 `www/index.html.bak-r90`；此前迭代 90：页面 1,028,473 字节 md5 `6d2cc7b9…`，支持重叠期并存（多期同时进行中；`core.js` `openPeriods()` / `ensureOpenPeriod(acc)` 取代 `forceLeaderActive` / `VIEW_MANUAL_KEY` / `paintPeriodBar`；`shell.html` 手机端顶部期次条 `#ldPbar/#tPbar`；`views.js` 期管理多期进行中卡片、新建仅自动存档已结束旧期、`设为进行中` 不再互斥、`archivePeriod` 同步本地 `PERIODS`；admin 队长视图按当前进行中期看全量，仅存档期切回最新）；备份 `www/index.html.bak-r89`；此前迭代 89：页面 1,023,044 字节 md5 `91d9003a…`，查房状态新增「离营」。
 
 ---
 
@@ -11,11 +11,11 @@
 | 项目 | 内容 |
 |---|---|
 | 业务 | 100 名营员 / 32 间房 / 16 位生活老师 / 4 位队长，一期 5–6 晚 |
-| 形态 | 单页 H5，**一个自包含 HTML 文件**（约 1,005 KB / 1,029,171 字节（迭代 91 线上），零外部请求），PC 后台 + 手机队长端 + 手机生活老师端在同一文件里按角色分流 |
+| 形态 | 单页 H5，**一个自包含 HTML 文件**（约 1,007 KB / 1,030,901 字节（迭代 92 线上），零外部请求），PC 后台 + 手机队长端 + 手机生活老师端在同一文件里按角色分流 |
 | 后端 | **自托管**：阿里云轻量服务器 + nginx（HTTP 80 / 32221）+ Python/SQLite 兼容数据服务（`server/server.py`），前端仍按原 `.cloud/database/rest` 接口访问（迭代 34 迁入） |
 | 登录 | 姓名 + 密码，PBKDF2-SHA256（10 万次）；HTTP 非安全上下文下用纯 JS 回退实现，结果一致；首次登录强制改密 |
 | 数据 | SQLite 19 张在用表（业务 15 + 配置 4），业务表都带 `period_id`，一期一份数据（`fy_statuses` / `fy_status_notes` / `fy_room_kinds` 是全局配置除外；`fy_switches` 按期存开关、刷新时间与导师查询可见字段 `tq_fields`）；`fy_members.extra` 存宽表同步来的扩展列（JSON）；`fy_departures` 存返程方式与离营时间；`fy_pickups` 存来程登记（每个孩子一条 `plan_*`）；`fy_wages` 存每人每天白天/夜间工资（**按月**：`month=YYYY-MM` + `day`）；`fy_staff` 存人员联系方式补充与工资系数（系统抓不到电话的人手填后记住；`coef` 列 = 工资表「系数」列手填，迭代 75） |
-| 代码 | `src/` 13 个文件（10 个业务模块 + 外壳 + 样式 + 构建脚本）共约 13,698 行；`python src/build.py` 打成 `index.html`（迭代 91 线上 1,029,171 字节，md5 `00b84c06…`） |
+| 代码 | `src/` 13 个文件（10 个业务模块 + 外壳 + 样式 + 构建脚本）共约 13,736 行；`python src/build.py` 打成 `index.html`（迭代 92 线上 1,030,901 字节，md5 `d060527a…`） |
 | 线上 | **http://dly.wanlonghuaxue.com/**（80，主；A 记录待改到 `47.92.205.226`）· http://47.92.205.226/（80，IP 直连已通）· http://47.92.205.226:32221/（备，需控制台放行 32221）· 仅 HTTP，不开 443；线上页面为迭代 78 版 989,263 字节（md5 `821b8ed0…`），`server.py` 17,413 字节（md5 `d40ae38e…`） |
 | 服务器 | 新轻量应用服务器 `b6919dc298b54a8dabc371e70d632f45`（IP `47.92.205.226`，2C1G/30G，到期 2027-01-17）；旧机 `b6959749…`（`39.98.73.25`）因阿里云活动风控已锁定停用 |
 
@@ -68,8 +68,8 @@ cd "E:/wordbuddy产物/2026-12-16-13-14-24/chafang" && python src/build.py
 导出表          6 张（①营员每天状态 / ②房间问题 / ③每晚明细 / ④异常汇总 / ⑤换房记录 需 `export.data`；⑥工资 需 `wage.export`，按月导出，导出页可选月份）
 数据服务        systemd chafang-api（127.0.0.1:8787）→ SQLite /opt/chafang/data/chafang.db；server.py 17,413 字节 md5 d40ae38e…（迭代 48 起未变）
 访问地址        http://dly.wanlonghuaxue.com/（80）· http://47.92.205.226/（80）· http://47.92.205.226:32221/（备）
-线上产物        1,029,171 字节 md5 00b84c06dee02c617b794b88aff4652c（迭代 91，12/25 上午上线；server.py 无改动；27-4 已重传 v3 66 人 / 28 间房，全部队长「李波、董伟佳」，27-3 仍 125 人 / 56 间房）
-备份            www/index.html.bak-r90（迭代 91 前）；www/index.html.bak-r89（迭代 90 前）；www/index.html.bak-r88（迭代 89 前）；www/index.html.bak-r87（迭代 88 前）；www/index.html.bak-r86（迭代 87 前）；www/index.html.bak-r85（迭代 86 前）；www/index.html.bak-r84（迭代 85 前）；www/index.html.bak-r83（迭代 84 前）；www/index.html.bak-r82（迭代 83 前）；www/index.html.bak-r81 / chafang.db.bak-20261221-before-r82（迭代 82 前）；www/index.html.bak-r80（迭代 81 前）；www/index.html.bak-r79（迭代 80 前）；www/index.html.bak-r78 / chafang.db.bak-20261221-before-r79（迭代 79 前）；www/index.html.bak-r77 / chafang.db.bak-20261221-before-r78（迭代 78 前）；www/index.html.bak-r76 / chafang.db.bak-20261221-before-r77（迭代 77 前）；www/index.html.bak-r75 / chafang.db.bak-20261221-before-r76（迭代 76 前）
+线上产物        1,030,901 字节 md5 d060527aa432d8a07e70205855306b1a（迭代 92，12/25 下午上线；server.py 无改动；27-4 67 人 / 29 间房全部队长「李波、董伟佳」，金龙 605 叶颢润，宋子末归闫晓春；27-3 仍 125 人 / 56 间房）
+备份            www/index.html.bak-r91（迭代 92 前）；www/index.html.bak-r90（迭代 91 前）；www/index.html.bak-r89（迭代 90 前）；www/index.html.bak-r88（迭代 89 前）；www/index.html.bak-r87（迭代 88 前）；www/index.html.bak-r86（迭代 87 前）；www/index.html.bak-r85（迭代 86 前）；www/index.html.bak-r84（迭代 85 前）；www/index.html.bak-r83（迭代 84 前）；www/index.html.bak-r82（迭代 83 前）；www/index.html.bak-r81 / chafang.db.bak-20261221-before-r82（迭代 82 前）；www/index.html.bak-r80（迭代 81 前）；www/index.html.bak-r79（迭代 80 前）；www/index.html.bak-r78 / chafang.db.bak-20261221-before-r79（迭代 79 前）；www/index.html.bak-r77 / chafang.db.bak-20261221-before-r78（迭代 78 前）；www/index.html.bak-r76 / chafang.db.bak-20261221-before-r77（迭代 77 前）；www/index.html.bak-r75 / chafang.db.bak-20261221-before-r76（迭代 76 前）
 ```
 
 ## 5. 改动纪律

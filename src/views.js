@@ -1492,9 +1492,8 @@ function memHay(m){
   Object.keys(ex).forEach(function(k){ a.push(ex[k]); });
   return a.join(" ").toLowerCase();
 }
-function memListHtml(){
-  var cols = memColsAll();
-  var canEdit = memCanEdit();
+/* 迭代 92：把筛选逻辑抽出来，页面表格与「导出 Excel」共用同一份结果 */
+function memFiltered(){
   var q = String(memQuery || "").trim().toLowerCase();
   var words = q ? q.split(/\s+/) : [];
   /* 迭代 69：优先按「姓名包含」筛选 —— 输入一个字（如「张」）只留名字里含这个字的人，
@@ -1517,6 +1516,12 @@ function memListHtml(){
       });
     }
   }
+  return { list: list, byName: byName, q: q };
+}
+function memListHtml(){
+  var cols = memColsAll();
+  var canEdit = memCanEdit();
+  var f = memFiltered(), list = f.list, byName = f.byName, q = f.q;
   var editTip = canEdit ? "" : " · 修改名单信息需要「修改营员名单」权限，找管理员在「账号与权限」里勾选";
   var sumHtml = "";
   if(q){
@@ -1544,17 +1549,50 @@ function memListHtml(){
     }).join("") : '<tr><td colspan="' + (cols.length + (canEdit ? 1 : 0)) + '" style="text-align:center;color:var(--faint)">没有匹配的人</td></tr>') +
     "</tbody></table></div>" + sumHtml;
 }
+/* 迭代 92：营员名单「导出 Excel」——按页面同样的列顺序与当前筛选结果导出，列宽按字段类型给 */
+function memWidthOf(c){
+  var k = c.k;
+  if(k === "id") return 12;
+  if(k === "name") return 10;
+  if(k === "gender") return 5;
+  if(k === "age") return 5;
+  if(k === "house") return 9;
+  if(k === "room_no") return 8;
+  if(k === "teacher_name") return 10;
+  if(k === "teacher_phone") return 15;
+  if(k === "leader_name") return 12;
+  if(k === "code") return 8;
+  if(MEM_LONG_KEYS[k]) return 26;
+  if(k === "id_no" || k === "guardian_id" || k === "order_no") return 22;
+  if(k === "kid_phone" || k === "coach_phone") return 14;
+  if(k === "birth") return 12;
+  return 12;
+}
+function memExport(){
+  if(!DB.ready) return toast("名单还在读取，稍等", "bad");
+  var cols = memColsAll();
+  var f = memFiltered();
+  var head = cols.map(function(c){ return c.label; });
+  var rows = f.list.map(function(m){
+    return cols.map(function(c){ return memColVal(m, c.k); });
+  });
+  var part = "营员名单" + (String(memQuery || "").trim() ? "-筛选" : "");
+  return expQuickXlsx("营员名单", part, [head].concat(rows), cols.map(memWidthOf));
+}
 function viewMembers(){
   if(!DB.ready) return '<div class="empty"><b>正在读取</b>稍等一下</div>';
   var cols = memColsAll();
   var canEdit = memCanEdit();
   return '<div class="hd"><div><h2>营员名单</h2><p>共 ' + DB.members.length + " 人 · 显示上传的全部信息（" + cols.length + " 项）" +
-    (canEdit ? " · 最右侧固定显示「修改」" : "") + "</p></div></div>" +
+    (canEdit ? " · 最右侧固定显示「修改」" : "") + "</p></div>" +
+    '<div class="bar" style="margin:0"><button class="btn primary lvbtn" id="memExport" title="把当前显示的名单（有搜索时按筛选结果）导出为 Excel，列与页面一致">导出 Excel</button></div></div>' +
     '<div class="bar" style="margin:0 0 12px"><input id="memQ" type="search" placeholder="搜姓名（打一个字就能筛）/ 房号 / 队长 / 编号 / 电话 / 备注…" value="' + esc(memQuery) +
     '" style="height:38px;padding:0 12px;border:1px solid var(--line);border-radius:10px;width:320px;max-width:100%"></div>' +
     '<div id="memList">' + memListHtml() + "</div>";
 }
 function wireMembers(){
+  var exBtn = $("memExport");
+  if(exBtn) exBtn.onclick = function(){ memExport(); };
   var q = $("memQ");
   if(q){
     /* 迭代 66：修中文输入法被打断 —— 迭代 56 起每敲一下 220ms 后整页 renderTab()，输入框被重建、拼音组合被取消，
