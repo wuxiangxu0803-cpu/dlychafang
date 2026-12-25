@@ -224,6 +224,13 @@ table td .btn.sm{height:28px;padding:0 10px}
 .ltop{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .lwho b{font-size:16px;font-weight:600;letter-spacing:.01em}
 .lwho em{font-style:normal;font-size:11.5px;color:var(--sub);margin-left:5px}
+/* 迭代 90：多期并存时手机端顶部的期次切换条 */
+.pbar{display:flex;align-items:center;gap:6px;margin-top:9px;overflow-x:auto;scrollbar-width:none}
+.pbar::-webkit-scrollbar{display:none}
+.pbar .pbl{flex:0 0 auto;font-size:11px;color:var(--faint)}
+.pbar .pbtn{flex:0 0 auto;height:28px;padding:0 11px;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--sub);font-size:12.5px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.pbar .pbtn.on{border-color:var(--brand);background:var(--brand-soft);color:var(--brand);font-weight:600}
+.pbar .pbtn i{font-style:normal;font-size:10.5px;font-weight:500;opacity:.85}
 #ldToAdmin{margin-left:auto}
 .lrow{display:flex;align-items:center;gap:10px;margin-top:9px}
 .lcnt{font-size:12.5px;color:var(--sub);flex:0 0 auto;font-variant-numeric:tabular-nums}

@@ -173,6 +173,8 @@ function teacherBoot(){
   if($("tWho")) $("tWho").textContent = auth.me.name;
   if($("tSub")) $("tSub").textContent = "生活老师 · " + PERIOD.label + " · " + T.rooms.length + " 间房 · 报到日 " + dmd(arriveDay());
   if($("tLogout")) $("tLogout").onclick = logout;
+  /* 迭代 90：重叠期并存时，顶部显示进行中的期次切换条 */
+  if(typeof paintPeriodBar === "function") paintPeriodBar("tPbar");
 
   T.tab = tTabPick();
   wireTSeg();

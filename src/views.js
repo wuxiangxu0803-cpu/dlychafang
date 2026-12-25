@@ -2147,24 +2147,29 @@ async function renderPeriods(){
     if(m.deleted) return;
     cnt[m.period_id] = (cnt[m.period_id] || 0) + 1;
   });
-  var act = activePeriod();
+  var opens = openPeriods();
   var list = PERIODS.slice().reverse();
 
   var html = (PERIOD.ro ? roBar() : "") + '<div class="hd"><div><h2>期管理</h2><p>一期一份数据，互不影响 · 现在进行中的是 ' +
-    (act ? esc(act.label) + "（" + esc(md(act.start)) + " – " + esc(md(act.end)) + "）" : "还没有") + "</p></div></div>";
+    (opens.length ? opens.map(function(p){ return esc(p.label) + "（" + esc(md(p.start)) + " – " + esc(md(p.end)) + "）"; }).join("、") : "还没有") +
+    (opens.length > 1 ? "（重叠期可并存，数据各自独立）" : "") + "</p></div></div>";
   if(err) html += '<div class="note bad">读不到期列表：' + esc(err) + "</div>";
 
-  /* 进行中的一期：存档入口 */
-  if(act){
-    var n = cnt[act.id] || 0;
-    html += '<div class="card livecard"><h3>进行中 · ' + esc(act.label) + "</h3>" +
-      '<p class="sub">' + esc(act.start) + " 至 " + esc(act.end) + " · " + n + " 人 · " +
-      (act.id === PERIOD.id ? "就是你现在看的这一期" : "你现在看的是别的期，切过去才能改") + "</p>" +
-      '<div class="bar">' +
-        (act.id === PERIOD.id ? "" : '<button class="btn sm" onclick="switchPeriod(\'' + esc(act.id) + '\')">切到这一期</button>') +
-        '<button class="btn sm" onclick="openPeriodExport(\'' + esc(act.id) + '\')">导出这一期</button>' +
-        '<button class="btn sm" onclick="archivePeriod(\'' + esc(act.id) + '\')">存档本期</button>' +
-      "</div></div>";
+  /* 迭代 90：进行中的可能有 1 期（常规）或 2 期以上（新旧期重叠并存），逐期给切换 / 导出 / 存档入口 */
+  if(opens.length){
+    opens.slice().reverse().forEach(function(p){
+      var n = cnt[p.id] || 0;
+      var ended = p.end < todayStr();
+      html += '<div class="card livecard" style="margin-top:8px"><h3>进行中 · ' + esc(p.label) +
+        (ended ? ' <span class="tag warn">已到结束日</span>' : "") + "</h3>" +
+        '<p class="sub">' + esc(p.start) + " 至 " + esc(p.end) + " · " + n + " 人 · " +
+        (p.id === PERIOD.id ? "就是你现在看的这一期" : "你现在看的是别的期，切过去才能改") + "</p>" +
+        '<div class="bar">' +
+          (p.id === PERIOD.id ? "" : '<button class="btn sm" onclick="switchPeriod(\'' + esc(p.id) + '\')">切到这一期</button>') +
+          '<button class="btn sm" onclick="openPeriodExport(\'' + esc(p.id) + '\')">导出这一期</button>' +
+          '<button class="btn sm" onclick="archivePeriod(\'' + esc(p.id) + '\')">存档这一期</button>' +
+        "</div></div>";
+    });
   }else if(PERIODS.length){
     html += '<div class="note warn">现在没有进行中的一期。新建一期，或把某一期重新设为进行中。</div>';
   }
@@ -2196,7 +2201,8 @@ async function renderPeriods(){
   /* 新建下一期 */
   var g = periodDateGuess();
   html += '<div class="card" style="margin-top:12px"><h3>新建下一期</h3>' +
-    '<p class="sub">新建后它就是进行中的一期：队长和后台默认进这一期，上一期自动转存档、只读。' +
+    '<p class="sub">新建后它就是进行中的一期：队长和后台默认进这一期。上一期如果已经结束（结束日早于新期开始）自动转存档、只读；' +
+    '如果和新期日期重叠（旧期结束日 ≥ 新期开始日），旧期会保留进行中、两期并存，等旧期收尾完再手动存档。' +
     '登录账号和权限沿用，不用重建；名单进去之后单独导入。</p>' +
     '<div class="grid g4" style="gap:10px;margin-top:8px">' +
       '<label class="f" style="margin:0"><span>期名（也是营员编号前缀）</span><input id="npName" maxlength="20" value="' + esc(periodNameGuess()) + '"></label>' +
@@ -2231,8 +2237,16 @@ async function createPeriod(){
   if(periodById(nm)) return toast("已经有叫「" + nm + "」的一期了，换个名字", "bad");
 
   var act = activePeriod();
+  /* 迭代 90：日期重叠的进行中期保留（并存）；已经结束（结束日早于新期开始日）的才自动存档 */
+  var stay = [], closeOld = [];
+  for(var q = 0; q < PERIODS.length; q++){
+    if(PERIODS[q].status !== "active") continue;
+    if(String(PERIODS[q].end) >= s) stay.push(PERIODS[q]); else closeOld.push(PERIODS[q]);
+  }
   var msg = "新建「" + nm + "」期：" + s + " 至 " + e + "。\n\n" +
-    "它将成为进行中的一期" + (act ? "，现在的「" + act.label + "」自动存档、只读" : "") + "。\n" +
+    "它将成为进行中的一期。\n" +
+    (stay.length ? "「" + stay.map(function(x){ return x.label; }).join("」「") + "」与本期日期重叠，会保留进行中、两期并存；旧期收尾完在「期管理」里手动存档。\n" : "") +
+    (closeOld.length ? "已经结束的「" + closeOld.map(function(x){ return x.label; }).join("」「") + "」自动转存档、只读。\n" : "") +
     "登录账号和权限沿用，队长按名字自动绑到新名单。\n\n" +
     "新一期是空的，接着要导入这一期的名单。";
   if(!window.confirm(msg)) return;
@@ -2241,7 +2255,7 @@ async function createPeriod(){
   try{
     await TB("fy_periods").insert([{ id: nm, name: nm, start_date: s, end_date: e, arrive_date: ar, status: "active" }]);
     for(var i = 0; i < PERIODS.length; i++){
-      if(PERIODS[i].id !== nm && PERIODS[i].status === "active"){
+      if(PERIODS[i].id !== nm && PERIODS[i].status === "active" && String(PERIODS[i].end) < s){
         await TB("fy_periods").update({ status: "archived" }).eq("id", PERIODS[i].id);
       }
     }
@@ -2284,6 +2298,8 @@ async function archivePeriod(id){
     "但随时能切回来看进度、点明细、导出表格。数据一条不删。")) return;
   try{
     await TB("fy_periods").update({ status: "archived" }).eq("id", id);
+    /* 迭代 90：本地期列表同步改状态，多期并存时存档当前期能正确落到另一期（或留在存档只读） */
+    for(var i = 0; i < PERIODS.length; i++) if(PERIODS[i].id === id) PERIODS[i].status = "archived";
     await audit("period.manage", id, { status: "active" }, { status: "archived" });
     toast("已存档", "ok");
     var act = activePeriod();
@@ -2297,17 +2313,12 @@ async function archivePeriod(id){
 async function unarchivePeriod(id){
   var p = periodById(id);
   if(!p) return;
-  if(!window.confirm("把「" + p.label + "」重新设为进行中？\n\n进行中的只允许有一期，现在的进行中会自动转存档。")) return;
+  if(!window.confirm("把「" + p.label + "」设为进行中？\n\n现在支持重叠期并存：其它进行中的期不会被自动存档，会一起保留为进行中；" +
+    "哪期收尾完，到「期管理」里单独点存档（存档后只读）。")) return;
   try{
     await TB("fy_periods").update({ status: "active" }).eq("id", id);
-    var act = activePeriod();
-    for(var i = 0; i < PERIODS.length; i++){
-      if(PERIODS[i].id !== id && PERIODS[i].status === "active"){
-        await TB("fy_periods").update({ status: "archived" }).eq("id", PERIODS[i].id);
-      }
-    }
-    await audit("period.manage", id, act ? { active: act.id } : null, { status: "active" });
-    toast("已切回进行中", "ok");
+    await audit("period.manage", id, { status: "archived" }, { status: "active" });
+    toast("「" + p.label + "」已设为进行中", "ok");
     switchPeriod(id);
   }catch(e){
     window.alert("没成功：" + (e && e.message ? e.message : "网络异常"));

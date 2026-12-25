@@ -62,6 +62,8 @@ function leaderBoot(){
   if($("ldWho")) $("ldWho").textContent = acc.name || (LD.all ? "管理员" : "队长");
   if($("ldSub")) $("ldSub").textContent = (LD.all ? " · 全部营员" : "") + " · " + PERIOD.label;
   if($("ldLogout")) $("ldLogout").onclick = logout;
+  /* 迭代 90：重叠期并存时，顶部显示进行中的期次切换条 */
+  if(typeof paintPeriodBar === "function") paintPeriodBar("ldPbar");
   /* 迭代 88：admin 在队长视图时，顶部给一个「管理」按钮切回后台 */
   var ta = $("ldToAdmin");
   if(ta){

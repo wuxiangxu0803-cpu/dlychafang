@@ -53,6 +53,8 @@ var PERIOD = { id: "26-2", label: "26-2 期", start: "2026-12-13", end: "2026-12
 var PERIODS = [];
 var VIEW_KEY = "fy_view_period";
 var VIEW_TAB = "fy_view_tab";
+/* 迭代 90：手机端手动切过期（点顶部期次条）后，重载时不再被「自动落回有自己孩子的期」抢回去 */
+var VIEW_MANUAL_KEY = "fy_view_manual";
 /* 迭代 88：admin 账号的「管理 / 队长」两种视图，记住上次选的（只对 admin 生效） */
 var ADMIN_MODE_KEY = "fy_admin_mode";
 /* 往期存档只读时，这些功能点一律不给 —— 数据一条不删，只是不能再改 */
@@ -775,15 +777,34 @@ function roleLabel(){
   if(auth.role === "leader") return "队长";
   return "账号";
 }
-/* 手机端（队长 / 生活老师）永远只看「进行中」的那一期：不提供切期 */
-function forceLeaderActive(){
+/* 迭代 90：重叠期并存 —— 手机端（队长 / 生活老师）只能进「进行中」的期；
+   多期同时进行时，优先落到本人（名下孩子）所在的那期，并可在顶部期次条切换 */
+async function periodHasMine(pid, role, bind){
+  try{
+    var rows = await sel("fy_members", "period_id", pid);
+    var col = role === "teacher" ? "teacher_name" : "leader_name";
+    for(var i = 0; i < rows.length; i++){
+      if(!rows[i].deleted && String(rows[i][col] || "").trim() === bind) return true;
+    }
+  }catch(e){}
+  return false;
+}
+async function ensureOpenPeriod(acc){
   if(auth.role !== "leader" && auth.role !== "teacher") return false;
-  var a = activePeriod();
-  if(a && PERIOD.id !== a.id){
-    try{ sessionStorage.removeItem(VIEW_KEY); }catch(e){}
-    location.reload();
-    return true;
+  var open = openPeriods();
+  if(!open.length) return false;
+  var curOpen = false;
+  for(var i = 0; i < open.length; i++) if(open[i].id === PERIOD.id) curOpen = true;
+  var manual = false;
+  try{ manual = sessionStorage.getItem(VIEW_MANUAL_KEY) === "1"; }catch(e){}
+  if(curOpen && manual) return false;
+  var bind = String(acc.bind_key || acc.name || "").trim();
+  if(curOpen && (open.length === 1 || await periodHasMine(PERIOD.id, auth.role, bind))) return false;
+  for(var j = open.length - 1; j >= 0; j--){
+    if(open[j].id === PERIOD.id) continue;
+    if(await periodHasMine(open[j].id, auth.role, bind)){ switchPeriod(open[j].id); return true; }
   }
+  if(!curOpen){ switchPeriod(open[open.length - 1].id); return true; }
   return false;
 }
 
@@ -791,7 +812,8 @@ async function enter(acc, perms, fresh){
   auth.me = acc;
   auth.role = acc.role || "leader";
   auth.perms = auth.role === "admin" ? allPerms() : (perms || await fetchPerms(acc.id));
-  if(forceLeaderActive()) return;
+  /* 迭代 90：输密码重新登录时清掉上次「手动切期」标记，按孩子所在期自动落位 */
+  if(fresh){ try{ sessionStorage.removeItem(VIEW_MANUAL_KEY); }catch(e){} }
   // 换了人就把队长端状态清空，避免沿用上一个人的名单和缓存
   try{
     if(typeof LD !== "undefined"){
@@ -817,12 +839,19 @@ async function enter(acc, perms, fresh){
       where: auth.role === "leader" ? "手机端" : "后台"
     });
   }
+  /* 迭代 90：先存好会话再决定要不要切期（切期会整页重载，否则重载后没登录态） */
+  if(await ensureOpenPeriod(acc)) return;
   try{ if(typeof syncSnapshot === "function") await syncSnapshot(); }catch(e){}
   route();
 }
 function logout(){
   clearSess();
-  try{ localStorage.removeItem(ADMIN_MODE_KEY); }catch(e){}
+  try{
+    localStorage.removeItem(ADMIN_MODE_KEY);
+    sessionStorage.removeItem(VIEW_KEY);
+    sessionStorage.removeItem(VIEW_TAB);
+    sessionStorage.removeItem(VIEW_MANUAL_KEY);
+  }catch(e){}
   auth.me = null; auth.role = ""; auth.perms = [];
   location.reload();
 }
@@ -848,14 +877,11 @@ function setAdminMode(m){
       LD.sel = null; LD.selRoom = null; LD.syncTxt = "正在读取…";
     }
   }catch(e){}
-  /* 队长端只看进行中的那一期：后台停在往期存档时切「队长」，先切回进行中再整页重载 */
-  if(m === "leader" && typeof activePeriod === "function"){
+  /* 迭代 90：重叠期并存后，后台停在哪一期（只要是进行中）就按哪一期进队长视图；
+     只有停在存档期时才切回最近的进行中期 */
+  if(m === "leader" && typeof activePeriod === "function" && PERIOD && PERIOD.ro){
     var a = activePeriod();
-    if(a && PERIOD && PERIOD.id !== a.id){
-      try{ sessionStorage.removeItem(VIEW_KEY); }catch(e){}
-      location.reload();
-      return;
-    }
+    if(a && PERIOD.id !== a.id){ switchPeriod(a.id); return; }
   }
   route();
 }
@@ -871,12 +897,10 @@ function show(id){
 function route(){
   if(!auth.me){ show("vLogin"); return; }
   if(auth.role === "admin" && adminLeaderMode()){
-    /* 队长端只看进行中的那一期：万一当前停在往期存档，先切回进行中 */
-    var ap = activePeriod();
-    if(ap && PERIOD && PERIOD.id !== ap.id){
-      try{ sessionStorage.removeItem(VIEW_KEY); }catch(e){}
-      location.reload();
-      return;
+    /* 迭代 90：进行中的期（含重叠并存的多期）都能进队长视图；停在存档期时切回最近的进行中期 */
+    if(PERIOD && PERIOD.ro){
+      var ap = activePeriod();
+      if(ap && ap.id !== PERIOD.id){ switchPeriod(ap.id); return; }
     }
     show("vLeader");
     if(typeof renderLeader === "function") renderLeader();
@@ -917,9 +941,15 @@ function periodById(id){
   for(var i = 0; i < PERIODS.length; i++) if(PERIODS[i].id === String(id)) return PERIODS[i];
   return null;
 }
+/* 迭代 90：允许重叠期并存 —— 「进行中」可以有多期（按开始日排序） */
+function openPeriods(){
+  return PERIODS.filter(function(p){ return p.status === "active"; })
+    .sort(function(a, b){
+      return String(a.start).localeCompare(String(b.start)) || String(a.id).localeCompare(String(b.id));
+    });
+}
 function activePeriod(){
-  var list = PERIODS.filter(function(p){ return p.status === "active"; });
-  list.sort(function(a, b){ return String(a.start).localeCompare(String(b.start)); });
+  var list = openPeriods();
   return list[list.length - 1] || null;
 }
 function applyPeriod(p, keepView){
@@ -1003,6 +1033,30 @@ function backToActive(){
   var a = activePeriod();
   if(!a) return toast("现在没有进行中的一期，去「期管理」新建一期", "bad");
   switchPeriod(a.id);
+}
+/* 迭代 90：手机端顶部期次切换条 —— 只在同时有多期进行中时显示；点一下整页切到那一期 */
+function paintPeriodBar(elId){
+  var el = $(elId);
+  if(!el) return;
+  var open = openPeriods();
+  if(open.length < 2){ el.style.display = "none"; el.innerHTML = ""; el.onclick = null; return; }
+  var h = '<span class="pbl">进行中</span>';
+  open.forEach(function(p){
+    h += '<button type="button" class="pbtn' + (p.id === PERIOD.id ? " on" : "") + '" data-pid="' + esc(p.id) + '">' +
+      esc(p.name) + " 期" + (p.id === PERIOD.id ? "<i>当前</i>" : "") + "</button>";
+  });
+  el.innerHTML = h;
+  el.style.display = "";
+  el.onclick = function(e){
+    var t = e.target;
+    while(t && t !== el && !(t.getAttribute && t.getAttribute("data-pid"))) t = t.parentNode;
+    if(!t || t === el) return;
+    var pid = t.getAttribute("data-pid");
+    if(pid && pid !== PERIOD.id){
+      try{ sessionStorage.setItem(VIEW_MANUAL_KEY, "1"); }catch(e){}
+      switchPeriod(pid);
+    }
+  };
 }
 async function loadPeriods(){
   var rows = await sel("fy_periods");
@@ -1303,7 +1357,7 @@ async function boot(){
         auth.me = acc; auth.role = acc.role || "leader";
         auth.perms = auth.role === "admin" ? allPerms() : await fetchPerms(acc.id);
         $("boot").classList.add("hidden");
-        if(forceLeaderActive()) return;
+        if(await ensureOpenPeriod(acc)) return;
         try{ if(typeof syncSnapshot === "function") await syncSnapshot(); }catch(e){}
         route();
         return;
