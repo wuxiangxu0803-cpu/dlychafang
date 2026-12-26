@@ -1102,6 +1102,21 @@ a.kstel:hover{text-decoration:underline}
 .msum:hover{border-color:var(--brand)}
 .msumtot{font-size:12.5px;color:var(--sub)}
 .mealtbl tfoot td{font-size:12.5px;color:var(--sub);background:var(--line2);font-weight:600}
+/* 迭代 97：用餐汇总点数字 → 各餐厅人数与名单弹窗 */
+.mealsummodal .mealmodal-card{max-width:640px}
+.mealmodal-h h3 em.mwd{font-style:normal;font-size:11.5px;color:var(--faint);font-weight:400}
+.msumgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.msp{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff;min-width:0}
+.msp.has{background:var(--ok-soft);border-color:#CBE8DC}
+.msp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.msp-h b{font-weight:600;color:var(--ink)}
+.msp-c{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
+.msp.has .msp-c{color:var(--ok);font-weight:600}
+.msp-names{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.msn{font-size:12px;line-height:1.5;padding:1px 7px;border-radius:6px;background:#fff;border:1px solid var(--line2);color:var(--ink);white-space:nowrap}
+.msp-none{font-size:11.5px;color:var(--faint);margin-top:5px}
+.msumfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line2)}
+.msumfoot .btn{width:auto;margin:0;height:36px;padding:0 16px}
 @media(max-width:820px){
   .mlab{flex-basis:100%;padding-top:0}
   .mnames{grid-template-columns:repeat(auto-fill,minmax(128px,1fr));max-height:360px}
@@ -1125,7 +1140,7 @@ a.kstel:hover{text-decoration:underline}
 .lmeal .mealtbl{font-size:12.5px}
 .lmeal .mrec{flex-wrap:wrap;gap:4px 8px}
 @media(max-width:820px){
-  .lmeal .mnames{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lmeal .mnames{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
   .lmeal .mealops{width:100%}
   .lmeal .mealops .btn.sm{flex:1 1 0;height:32px}
   .lmeal .mealmodal{padding:14px 8px 20px}
@@ -1133,6 +1148,19 @@ a.kstel:hover{text-decoration:underline}
   .mealmodal-card{padding:14px 12px 12px}
   .mealhd .mealops{width:100%}
   .mealhd .mealops .btn.sm{flex:1 1 0}
+}
+/* 迭代 97：手机端选人名压缩成每行 4 个（卡片变矮变窄，名字过长省略号，完整名字/房号看 title） */
+@media(max-width:640px){
+  .mnames{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;max-height:46vh}
+  .mname{padding:5px 4px;gap:3px;border-radius:8px;font-size:12px;line-height:1.25}
+  .mname .mck{width:12px;height:12px;border-radius:3px;border-width:1.5px}
+  .mname .mnm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;min-width:0;flex:0 1 auto}
+  .mname .msub{font-size:9px;padding-left:0;margin-top:0;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;width:100%;min-width:0}
+  .mname.on .mck::after{left:2px;top:0;width:3px;height:6px;border-width:0 1.5px 1.5px 0}
+  .lmeal .mnames{grid-template-columns:repeat(4,minmax(0,1fr));max-height:52vh}
+  .msumgrid{gap:6px}
+  .msp{padding:7px 8px}
+  .msn{font-size:11.5px;padding:1px 6px}
 }
 
 </style>
@@ -7821,9 +7849,12 @@ function renderKidSheet(){
   var c = LD.checks[s.mid];
   var box = $("sheet");
   if(!box) return;
+  /* 迭代 97：队长端查房点开孩子，头上补「营种」（数据取 extra.camp_type，取不到就不显示） */
+  var campType = String(tqAttr(m, "camp_type") || "").trim();
   var head = esc(m.name) + (m.code ? ' <span class="tag">' + esc(m.code) + "</span>" : "") +
     (m.age ? ' <span class="tag">' + esc(m.age) + "岁</span>" : "") +
-    (m.gender ? ' <span class="tag">' + esc(m.gender) + "</span>" : "");
+    (m.gender ? ' <span class="tag">' + esc(m.gender) + "</span>" : "") +
+    (campType ? ' <span class="tag b">营种 ' + esc(campType) + "</span>" : "");
   var extra = "";
   /* 换过房：旧房间那几晚的记录没删，还在他身上 */
   var oldRooms = [];
@@ -13914,7 +13945,8 @@ var MEAL = {
   period: "", loaded: false, loading: false, err: "",
   roster: [], records: [],
   day: "", meal: "", place: "", q: "", picked: {},
-  upOpen: false, pending: null, upErr: "", busy: false
+  upOpen: false, pending: null, upErr: "", busy: false,
+  sum: null   /* 迭代 97：汇总表点数字弹出的「各餐厅人数与名单」弹窗 { day, meal } */
 };
 var MEAL_SKIP_WORDS = {
   "姓名": 1, "名字": 1, "序号": 1, "编号": 1, "合计": 1, "总计": 1, "小计": 1, "人数": 1,
@@ -13974,6 +14006,7 @@ function mealResetState(){
   MEAL.roster = []; MEAL.records = [];
   MEAL.day = ""; MEAL.meal = ""; MEAL.place = ""; MEAL.q = ""; MEAL.picked = {};
   MEAL.upOpen = false; MEAL.pending = null; MEAL.upErr = ""; MEAL.busy = false;
+  MEAL.sum = null;
 }
 /* 默认选中：今天在本期内就选今天，否则第一天；餐次默认这一天的第一个可统计餐 */
 function mealEnsureSel(){
@@ -14118,7 +14151,7 @@ function mealPaint(){
   if(PERIOD.ro) h += mealArchiveCardHtml();
   else h += mealPickCardHtml() + mealRecCardHtml();
   h += mealSumCardHtml();
-  h += '<div id="mealUpWrap"></div>';
+  h += '<div id="mealUpWrap"></div><div id="mealSumWrap"></div>';
   box.innerHTML = h;
   if(!PERIOD.ro){
     mealPaintNames();
@@ -14127,6 +14160,7 @@ function mealPaint(){
   }
   mealPaintHead();
   mealPaintUpload();
+  mealPaintSum();
 }
 
 /* ---------- ① 上传本期用餐名单（迭代 96：页头一个按钮 + 弹窗，不再占页面） ---------- */
@@ -14203,7 +14237,9 @@ function mealPaintUpload(){
 function mealNameHtml(r){
   var rm = r.house && r.room_no ? (r.house + " " + r.room_no) : (r.room_no || "");
   var sub = [rm, r.teacher_name].filter(Boolean).join(" · ");
-  return '<button type="button" class="mname' + (MEAL.picked[r.id] ? " on" : "") + '" data-mkid="' + esc(r.id) + '">' +
+  /* 迭代 97：手机端每行 4 人后名字可能省略号，title 里保留全名 + 房号 / 老师 */
+  return '<button type="button" class="mname' + (MEAL.picked[r.id] ? " on" : "") + '" data-mkid="' + esc(r.id) +
+    '" title="' + esc(r.name + (sub ? " · " + sub : "")) + '">' +
     '<i class="mck"></i><span class="mnm">' + esc(r.name) + "</span>" +
     (sub ? '<em class="msub">' + esc(sub) + "</em>" : "") + "</button>";
 }
@@ -14351,7 +14387,7 @@ function mealSumCardHtml(){
   var days = dayList(PERIOD.start, PERIOD.end);
   if(!days.length) return "";
   var h = '<div class="card mealsum" id="mealSumCard"><h3>本期用餐汇总</h3>' +
-    '<p class="sub">按「日期 × 餐次」统计已登记人数；点数字可以直接跳到那一餐查看或继续登记（导出在上方「导出 Excel」）</p>' +
+    '<p class="sub">按「日期 × 餐次」统计已登记人数；点数字看这一餐拆分到每个用餐地点各多少人、都是谁，弹窗里可跳到那一餐继续登记（导出在上方「导出 Excel」）</p>' +
     '<div class="tblwrap"><table class="mealtbl"><thead><tr><th>日期</th>' +
     MEAL_KINDS.map(function(k){ return "<th>" + esc(k.t) + "</th>"; }).join("") + "<th>当日合计</th></tr></thead><tbody>";
   var totals = { breakfast: 0, lunch: 0, dinner: 0 };
@@ -14371,6 +14407,68 @@ function mealSumCardHtml(){
   h += "</tbody><tfoot><tr><td>合计</td>" + MEAL_KINDS.map(function(k){ return "<td>" + totals[k.k] + " 人</td>"; }).join("") +
     "<td>" + grand + " 人</td></tr></tfoot></table></div></div>";
   return h;
+}
+
+/* ---------- 迭代 97：汇总表点数字 → 这一餐按用餐地点拆分（各餐厅多少人 + 名单） ---------- */
+function mealPlaceSplit(day, meal){
+  var recs = mealRecsOf(day, meal), map = {}, extra = [];
+  recs.forEach(function(r){
+    var p = String(r.place || "").trim() || "未填地点";
+    if(!map[p]){ map[p] = []; if(MEAL_PLACES.indexOf(p) < 0) extra.push(p); }
+    map[p].push(r);
+  });
+  /* 固定 6 个地点在前（0 人也列出来），历史 / 未知地点排在后面 */
+  return { total: recs.length, places: MEAL_PLACES.concat(extra), map: map };
+}
+function mealSumModalHtml(){
+  if(!MEAL.sum) return "";
+  var day = MEAL.sum.day, meal = MEAL.sum.meal;
+  var sp = mealPlaceSplit(day, meal);
+  var body = "";
+  if(sp.total){
+    body = '<div class="msumgrid">' + sp.places.map(function(p){
+      var list = sp.map[p] || [];
+      var inn = list.length
+        ? '<div class="msp-names">' + list.map(function(r){
+            var mi = mealRosterInfoOf(r) || {};
+            var sub = [mi.house, mi.room_no].filter(Boolean).join(" ");
+            return '<span class="msn" title="' + esc(r.name + (sub ? " · " + sub : "")) + '">' + esc(r.name) + "</span>";
+          }).join("") + "</div>"
+        : '<div class="msp-none">没有登记</div>';
+      return '<div class="msp' + (list.length ? " has" : "") + '"><div class="msp-h"><b>' + esc(p) + "</b>" +
+        '<span class="msp-c">' + list.length + " 人</span></div>" + inn + "</div>";
+    }).join("") + "</div>";
+  }else{
+    body = '<div class="empty mnone"><b>这一餐还没有登记</b>' +
+      (PERIOD.ro ? "往期存档只读，只能查看已有登记" : "点下面按钮去这一餐登记") + "</div>";
+  }
+  return '<div class="mealmodal mealsummodal" id="mealSumModal">' +
+    '<div class="mealmodal-bg" data-msumclose="1"></div>' +
+    '<div class="mealmodal-card" role="dialog" aria-modal="true" aria-label="用餐地点拆分">' +
+      '<div class="mealmodal-h"><h3>' + esc(mealDayLabel(day)) + ' <em class="mwd">' + esc(mealDayWd(day)) + "</em> · " +
+        esc(mealKindName(meal)) + ' <span class="tag ' + (sp.total ? "ok" : "") + '">' + sp.total + " 人</span></h3>" +
+      '<button type="button" class="btn sm" data-msumclose="1">关闭</button></div>' +
+      '<p class="mealmodal-sub">' + (sp.total
+        ? "按用餐地点拆分：共 " + sp.total + " 人，各地点人数和名单如下（点数字看这里）"
+        : "按用餐地点拆分") + "</p>" +
+      body +
+      '<div class="msumfoot"><button type="button" class="btn primary sm2" data-msumgo="1">' +
+        (PERIOD.ro ? "查看这一餐名单" : "去这一餐登记 / 查看已登记") + "</button></div>" +
+    "</div></div>";
+}
+function mealPaintSum(){
+  var w = $("mealSumWrap");
+  if(w) w.innerHTML = mealSumModalHtml();
+}
+function mealSumGo(){
+  if(!MEAL.sum) return;
+  var sd = MEAL.sum.day, sm = MEAL.sum.meal;
+  MEAL.sum = null;
+  MEAL.day = sd; MEAL.meal = sm; MEAL.picked = {};
+  mealEnsureSel();
+  mealPaint();
+  var card = $("mealPickCard") || $("mealArcCard");
+  if(card && card.scrollIntoView){ try{ card.scrollIntoView({ behavior: "smooth", block: "start" }); }catch(e2){} }
 }
 
 /* ---------- 导出本期用餐汇总（迭代 94） ---------- */
@@ -14771,6 +14869,12 @@ function mealBind(box){
     if(upAttr(t, box, "data-mupdo") != null){ mealDoImport(); return; }
     if(upAttr(t, box, "data-mreload") != null){ MEAL.loaded = false; mealLoad(); return; }
     if(upAttr(t, box, "data-mexp") != null){ mealExport(); return; }
+    /* 迭代 97：汇总弹窗（各餐厅人数与名单）关闭 / 跳到那一餐 */
+    if(upAttr(t, box, "data-msumclose") != null){
+      if(MEAL.sum){ MEAL.sum = null; mealPaintSum(); }
+      return;
+    }
+    if(upAttr(t, box, "data-msumgo") != null){ mealSumGo(); return; }
     var dropEl = t;
     while(dropEl && dropEl !== box && !(dropEl.id === "mealDrop")) dropEl = dropEl.parentNode;
     if(dropEl && dropEl !== box){
@@ -14780,7 +14884,7 @@ function mealBind(box){
     }
     if((v = upAttr(t, box, "data-mday")) != null){
       if(MEAL.busy) return;
-      MEAL.day = v; MEAL.picked = {};
+      MEAL.day = v; MEAL.picked = {}; MEAL.sum = null;
       mealEnsureSel();
       mealPaint();
       return;
@@ -14788,7 +14892,7 @@ function mealBind(box){
     if((v = upAttr(t, box, "data-mmeal")) != null){
       if(MEAL.busy) return;
       if(mealKindsOf(MEAL.day).indexOf(v) < 0) return;
-      MEAL.meal = v; MEAL.picked = {};
+      MEAL.meal = v; MEAL.picked = {}; MEAL.sum = null;
       mealPaint();
       return;
     }
@@ -14820,11 +14924,9 @@ function mealBind(box){
     if((v = upAttr(t, box, "data-mundo")) != null){ mealUndo(v); return; }
     var rd = upAttr(t, box, "data-mrecday"), rm = upAttr(t, box, "data-mrecmeal");
     if(rd != null && rm != null){
-      MEAL.day = rd; MEAL.meal = rm; MEAL.picked = {};
-      mealEnsureSel();
-      mealPaint();
-      var card = $("mealPickCard") || $("mealArcCard");
-      if(card && card.scrollIntoView){ try{ card.scrollIntoView({ behavior: "smooth", block: "start" }); }catch(e2){} }
+      /* 迭代 97：不再直接跳走，先弹窗看这一餐拆分到每个用餐地点多少人、都是谁 */
+      MEAL.sum = { day: rd, meal: rm };
+      mealPaintSum();
       return;
     }
   };

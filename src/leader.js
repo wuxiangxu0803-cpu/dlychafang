@@ -975,9 +975,12 @@ function renderKidSheet(){
   var c = LD.checks[s.mid];
   var box = $("sheet");
   if(!box) return;
+  /* 迭代 97：队长端查房点开孩子，头上补「营种」（数据取 extra.camp_type，取不到就不显示） */
+  var campType = String(tqAttr(m, "camp_type") || "").trim();
   var head = esc(m.name) + (m.code ? ' <span class="tag">' + esc(m.code) + "</span>" : "") +
     (m.age ? ' <span class="tag">' + esc(m.age) + "岁</span>" : "") +
-    (m.gender ? ' <span class="tag">' + esc(m.gender) + "</span>" : "");
+    (m.gender ? ' <span class="tag">' + esc(m.gender) + "</span>" : "") +
+    (campType ? ' <span class="tag b">营种 ' + esc(campType) + "</span>" : "");
   var extra = "";
   /* 换过房：旧房间那几晚的记录没删，还在他身上 */
   var oldRooms = [];
