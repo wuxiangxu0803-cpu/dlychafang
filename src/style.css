@@ -244,7 +244,10 @@ table td .btn.sm{height:28px;padding:0 10px}
 .lrh{display:flex;align-items:baseline;gap:7px;padding:10px 13px;border-bottom:1px solid var(--line2);background:#FAFBFD}
 .lrh b{font-size:15px;font-weight:600;letter-spacing:.02em}
 .lrh .sub{font-size:11.5px;color:var(--sub)}
-.lrh .lrtch{font-size:12px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lrh .lrtch{display:inline-flex;align-items:baseline;gap:5px;font-size:12px;font-weight:500;color:var(--ink);white-space:nowrap;min-width:0}
+.lrh .lrtchnm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.lrh .lrtel{color:var(--brand);font-weight:600;text-decoration:none;white-space:nowrap;flex:0 0 auto}
+.lrh a.lrtel:hover{text-decoration:underline}
 .lrh .lrtch.none,.room .rh .cnt.rtch.none{color:var(--faint);font-weight:400}
 .lkid{display:flex;align-items:center;gap:8px;padding:12px 13px;border-bottom:1px solid var(--line2);cursor:pointer}
 .lkid:active{background:#F7F9FD}
@@ -1157,4 +1160,9 @@ a.kstel:hover{text-decoration:underline}
   .msumgrid{gap:6px}
   .msp{padding:7px 8px}
   .msn{font-size:11.5px;padding:1px 6px}
+}
+/* 迭代 99：手机端房间头放不下「生活老师 + 电话」时整块换行，不把老师姓名省略掉 */
+@media(max-width:640px){
+  .lrh{flex-wrap:wrap;row-gap:4px}
+  .lrh .lrtch{flex:0 1 auto;max-width:100%}
 }

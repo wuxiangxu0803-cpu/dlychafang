@@ -476,11 +476,24 @@ function renderLeader(){
     var ttxt = isNS ? (tch && tch !== "未分配" ? "生活老师 " + tch : "生活老师 未分配")
                     : (tch ? "生活老师 " + tbrief : "生活老师 未指定");
     var hasT = !!(tch && tch !== "未分配");
+    /* 迭代 99：生活老师姓名后面加电话，点一下直接拨号（fy_rooms.teacher_phone → fy_staff.phone） */
+    var tphones = [];
+    if(hasT){
+      tch.split(" / ").forEach(function(nm){
+        var ph = String(teacherPhoneByName(nm) || "").trim();
+        if(ph) tphones.push({ name: nm, phone: ph });
+      });
+    }
+    var tph = tphones.length ? tphones[0].phone : "";
+    var tphHref = tph.replace(/[^0-9+]/g, "");
+    var tphTitle = tphones.length > 1 ? tphones.map(function(x){ return x.name + " " + x.phone; }).join(" / ") : ("点一下拨打 " + tph);
     html += '<div class="lroom">' +
       '<div class="lrh"><b>' + esc(ldRoomTitle(r)) + "</b>" +
         '<span class="sub">' + (isNS ? "走读 · 不占房间" : (esc(r.house || "") + " " + (r.floor ? r.floor + "F" : "")).trim()) + "</span>" +
         '<span class="lrtch' + (hasT ? "" : " none") + '"' + (hasT && tbrief !== tch ? ' title="生活老师 ' + esc(tch) + '"' : "") + '>' +
-          esc(ttxt) + "</span>" +
+          '<span class="lrtchnm">' + esc(ttxt) + "</span>" +
+          (tph ? ' <a class="lrtel" href="tel:' + esc(tphHref) + '" title="' + esc(tphTitle) + '">' + esc(tph) + "</a>" : "") +
+        "</span>" +
         '<span class="sub" style="margin-left:auto">' + done + "/" + r.kids.length + "</span>" +
         (iss.length ? ' <span class="tag warn tap" data-roomiss="' + esc(r.key) + '" data-isscope="today">房间问题 ' + iss.length + " ›</span>" : "") +
         (pIss.length ? ' <span class="tag b tap" data-roomiss="' + esc(r.key) + '" data-isscope="prev">昨有房间问题 ›</span>' : "") +

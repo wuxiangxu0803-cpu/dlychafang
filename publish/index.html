@@ -252,7 +252,10 @@ table td .btn.sm{height:28px;padding:0 10px}
 .lrh{display:flex;align-items:baseline;gap:7px;padding:10px 13px;border-bottom:1px solid var(--line2);background:#FAFBFD}
 .lrh b{font-size:15px;font-weight:600;letter-spacing:.02em}
 .lrh .sub{font-size:11.5px;color:var(--sub)}
-.lrh .lrtch{font-size:12px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lrh .lrtch{display:inline-flex;align-items:baseline;gap:5px;font-size:12px;font-weight:500;color:var(--ink);white-space:nowrap;min-width:0}
+.lrh .lrtchnm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.lrh .lrtel{color:var(--brand);font-weight:600;text-decoration:none;white-space:nowrap;flex:0 0 auto}
+.lrh a.lrtel:hover{text-decoration:underline}
 .lrh .lrtch.none,.room .rh .cnt.rtch.none{color:var(--faint);font-weight:400}
 .lkid{display:flex;align-items:center;gap:8px;padding:12px 13px;border-bottom:1px solid var(--line2);cursor:pointer}
 .lkid:active{background:#F7F9FD}
@@ -1166,6 +1169,11 @@ a.kstel:hover{text-decoration:underline}
   .msp{padding:7px 8px}
   .msn{font-size:11.5px;padding:1px 6px}
 }
+/* 迭代 99：手机端房间头放不下「生活老师 + 电话」时整块换行，不把老师姓名省略掉 */
+@media(max-width:640px){
+  .lrh{flex-wrap:wrap;row-gap:4px}
+  .lrh .lrtch{flex:0 1 auto;max-width:100%}
+}
 
 </style>
 </head>
@@ -1821,6 +1829,30 @@ function roomTeacherBrief(t){
   if(s.indexOf(" / ") < 0) return s;
   var a = s.split(" / ");
   return a[0] + " 等 " + a.length + " 位";
+}
+/* 迭代 99：按生活老师姓名取电话（队长端查房房间头显示，点一下直接拨号）
+   先取 fy_rooms.teacher_phone（同一位老师多个房间取第一个有电话的），再兜底 fy_staff.phone */
+function teacherPhoneByName(name){
+  var tn = String(name == null ? "" : name).trim();
+  if(!tn) return "";
+  try{
+    if(typeof DB !== "undefined" && DB && DB.rooms){
+      for(var i = 0; i < DB.rooms.length; i++){
+        var r = DB.rooms[i];
+        if(r && String(r.teacher_name || "").trim() === tn && String(r.teacher_phone || "").trim()) return String(r.teacher_phone).trim();
+      }
+    }
+    if(typeof DB !== "undefined" && DB){
+      var st = DB.staffMap && DB.staffMap[tn];
+      if(!st && DB.staff){
+        for(var j = 0; j < DB.staff.length; j++){
+          if(DB.staff[j] && String(DB.staff[j].name || "").trim() === tn){ st = DB.staff[j]; break; }
+        }
+      }
+      if(st && String(st.phone || "").trim()) return String(st.phone).trim();
+    }
+  }catch(e){}
+  return "";
 }
 /* 查房口径：所有孩子都要查，不住宿的按「不住宿」这一组算；函数名保留，调用处不用改 */
 function stayMembers(list){ return (list || []).slice(); }
@@ -7354,11 +7386,24 @@ function renderLeader(){
     var ttxt = isNS ? (tch && tch !== "未分配" ? "生活老师 " + tch : "生活老师 未分配")
                     : (tch ? "生活老师 " + tbrief : "生活老师 未指定");
     var hasT = !!(tch && tch !== "未分配");
+    /* 迭代 99：生活老师姓名后面加电话，点一下直接拨号（fy_rooms.teacher_phone → fy_staff.phone） */
+    var tphones = [];
+    if(hasT){
+      tch.split(" / ").forEach(function(nm){
+        var ph = String(teacherPhoneByName(nm) || "").trim();
+        if(ph) tphones.push({ name: nm, phone: ph });
+      });
+    }
+    var tph = tphones.length ? tphones[0].phone : "";
+    var tphHref = tph.replace(/[^0-9+]/g, "");
+    var tphTitle = tphones.length > 1 ? tphones.map(function(x){ return x.name + " " + x.phone; }).join(" / ") : ("点一下拨打 " + tph);
     html += '<div class="lroom">' +
       '<div class="lrh"><b>' + esc(ldRoomTitle(r)) + "</b>" +
         '<span class="sub">' + (isNS ? "走读 · 不占房间" : (esc(r.house || "") + " " + (r.floor ? r.floor + "F" : "")).trim()) + "</span>" +
         '<span class="lrtch' + (hasT ? "" : " none") + '"' + (hasT && tbrief !== tch ? ' title="生活老师 ' + esc(tch) + '"' : "") + '>' +
-          esc(ttxt) + "</span>" +
+          '<span class="lrtchnm">' + esc(ttxt) + "</span>" +
+          (tph ? ' <a class="lrtel" href="tel:' + esc(tphHref) + '" title="' + esc(tphTitle) + '">' + esc(tph) + "</a>" : "") +
+        "</span>" +
         '<span class="sub" style="margin-left:auto">' + done + "/" + r.kids.length + "</span>" +
         (iss.length ? ' <span class="tag warn tap" data-roomiss="' + esc(r.key) + '" data-isscope="today">房间问题 ' + iss.length + " ›</span>" : "") +
         (pIss.length ? ' <span class="tag b tap" data-roomiss="' + esc(r.key) + '" data-isscope="prev">昨有房间问题 ›</span>' : "") +

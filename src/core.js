@@ -501,6 +501,30 @@ function roomTeacherBrief(t){
   var a = s.split(" / ");
   return a[0] + " 等 " + a.length + " 位";
 }
+/* 迭代 99：按生活老师姓名取电话（队长端查房房间头显示，点一下直接拨号）
+   先取 fy_rooms.teacher_phone（同一位老师多个房间取第一个有电话的），再兜底 fy_staff.phone */
+function teacherPhoneByName(name){
+  var tn = String(name == null ? "" : name).trim();
+  if(!tn) return "";
+  try{
+    if(typeof DB !== "undefined" && DB && DB.rooms){
+      for(var i = 0; i < DB.rooms.length; i++){
+        var r = DB.rooms[i];
+        if(r && String(r.teacher_name || "").trim() === tn && String(r.teacher_phone || "").trim()) return String(r.teacher_phone).trim();
+      }
+    }
+    if(typeof DB !== "undefined" && DB){
+      var st = DB.staffMap && DB.staffMap[tn];
+      if(!st && DB.staff){
+        for(var j = 0; j < DB.staff.length; j++){
+          if(DB.staff[j] && String(DB.staff[j].name || "").trim() === tn){ st = DB.staff[j]; break; }
+        }
+      }
+      if(st && String(st.phone || "").trim()) return String(st.phone).trim();
+    }
+  }catch(e){}
+  return "";
+}
 /* 查房口径：所有孩子都要查，不住宿的按「不住宿」这一组算；函数名保留，调用处不用改 */
 function stayMembers(list){ return (list || []).slice(); }
 
