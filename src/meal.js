@@ -8,7 +8,8 @@
    - 记录存 fy_meal_records；已登记名单可按餐查看、可撤销（撤销后回到待选）
    - 权限点：meal.manage（用餐管理）；往期存档只读，只能看统计与名单
    ============================================================ */
-var MEAL_PLACES = ["西餐", "中餐", "小火锅", "龙火锅", "快餐", "龙宫早餐"];
+var MEAL_PLACES = ["西餐", "中餐", "小火锅", "龙火锅", "快餐", "龙宫早餐", "未用餐"];
+function mealIsSkipPlace(p){ return String(p || "") === "未用餐"; }
 var MEAL_KINDS = [
   { k: "breakfast", t: "早餐" },
   { k: "lunch",     t: "午餐" },
@@ -64,15 +65,29 @@ function mealKindsOf(day, days){
   if(i < days.length - 1) out.push("dinner");
   return out;
 }
+/* 迭代 98：用餐人名按拼音首字母 A→Z 排序（zh-Hans-CN 排序即拼音序） */
+var MEAL_NAME_COLL = null;
+function mealNameCmp(a, b){
+  var x = String(a == null ? "" : a).trim(), y = String(b == null ? "" : b).trim();
+  if(x === y) return 0;
+  try{
+    if(!MEAL_NAME_COLL) MEAL_NAME_COLL = new Intl.Collator("zh-Hans-CN");
+    return MEAL_NAME_COLL.compare(x, y);
+  }catch(e){
+    return x.localeCompare(y, "zh-Hans-CN");
+  }
+}
 function mealSortRoster(list){
   return (list || []).slice().sort(function(a, b){
-    return (a.seq || 0) - (b.seq || 0) || String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN");
+    return mealNameCmp(a.name, b.name) || ((a.seq || 0) - (b.seq || 0)) ||
+      String(a.room_no || "").localeCompare(String(b.room_no || ""), "zh-Hans-CN");
   });
 }
 function mealSortRecords(list){
   return (list || []).slice().sort(function(a, b){
-    return String(a.at_time || "").localeCompare(String(b.at_time || "")) ||
-      String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN");
+    return mealNameCmp(a.name, b.name) ||
+      String(a.day || "").localeCompare(String(b.day || "")) ||
+      String(a.at_time || "").localeCompare(String(b.at_time || ""));
   });
 }
 function mealResetState(){
@@ -363,7 +378,7 @@ function mealSyncConfirm(){
   var ok = !!(MEAL.day && MEAL.meal && MEAL.place && n > 0 && !MEAL.busy && !PERIOD.ro && can("meal.manage"));
   info.innerHTML = MEAL.place
     ? ("<b>" + esc(mealDayLabel(MEAL.day)) + " " + esc(mealKindName(MEAL.meal)) + "</b> · " + esc(MEAL.place) + " · 已选 <b>" + n + "</b> 人")
-    : "还没有选用餐地点（在下面 6 个里点一个）";
+    : "还没有选用餐地点（在下面 " + MEAL_PLACES.length + " 个里点一个）";
   btn.disabled = !ok;
   btn.textContent = MEAL.busy ? "正在登记…" : ("确认" + (n ? "（" + n + " 人）" : ""));
 }
@@ -405,7 +420,7 @@ function mealPickCardHtml(){
 
 /* ---------- 已登记名单（当前日期 + 餐次） ---------- */
 function mealRecListHtml(){
-  var recs = mealRecsOf(MEAL.day, MEAL.meal);
+  var recs = mealRecsOf(MEAL.day, MEAL.meal).slice().sort(function(a, b){ return mealNameCmp(a.name, b.name); });
   var h = '<div class="mreclist">';
   if(!recs.length){
     h += '<div class="empty mnone"><b>这一餐还没有登记</b>' + (PERIOD.ro ? "" : "选好日期、餐次，勾选人名和用餐地点后点「确认」") + "</div>";
@@ -413,7 +428,7 @@ function mealRecListHtml(){
   }
   h += recs.map(function(r){
     return '<div class="mrec"><span class="mrec-n">' + esc(r.name) + "</span>" +
-      '<span class="tag b">' + esc(r.place || "—") + "</span>" +
+      '<span class="tag' + (mealIsSkipPlace(r.place) ? "" : " b") + '">' + esc(r.place || "—") + "</span>" +
       '<span class="mrec-meta">' + esc(fmtTime(r.at_time)) + (r.by_name ? " · " + esc(r.by_name) : "") + "</span>" +
       (PERIOD.ro ? "" : '<button type="button" class="btn sm mrec-del" data-mundo="' + esc(r.id) + '">撤销</button>') +
       "</div>";
@@ -485,13 +500,13 @@ function mealSumCardHtml(){
 
 /* ---------- 迭代 97：汇总表点数字 → 这一餐按用餐地点拆分（各餐厅多少人 + 名单） ---------- */
 function mealPlaceSplit(day, meal){
-  var recs = mealRecsOf(day, meal), map = {}, extra = [];
+  var recs = mealRecsOf(day, meal).slice().sort(function(a, b){ return mealNameCmp(a.name, b.name); }), map = {}, extra = [];
   recs.forEach(function(r){
     var p = String(r.place || "").trim() || "未填地点";
     if(!map[p]){ map[p] = []; if(MEAL_PLACES.indexOf(p) < 0) extra.push(p); }
     map[p].push(r);
   });
-  /* 固定 6 个地点在前（0 人也列出来），历史 / 未知地点排在后面 */
+  /* 固定地点在前（0 人也列出来），历史 / 未知地点排在后面 */
   return { total: recs.length, places: MEAL_PLACES.concat(extra), map: map };
 }
 function mealSumModalHtml(){
@@ -509,7 +524,7 @@ function mealSumModalHtml(){
             return '<span class="msn" title="' + esc(r.name + (sub ? " · " + sub : "")) + '">' + esc(r.name) + "</span>";
           }).join("") + "</div>"
         : '<div class="msp-none">没有登记</div>';
-      return '<div class="msp' + (list.length ? " has" : "") + '"><div class="msp-h"><b>' + esc(p) + "</b>" +
+      return '<div class="msp' + (list.length ? " has" : "") + (mealIsSkipPlace(p) ? " skip" : "") + '"><div class="msp-h"><b>' + esc(p) + "</b>" +
         '<span class="msp-c">' + list.length + " 人</span></div>" + inn + "</div>";
     }).join("") + "</div>";
   }else{
@@ -592,7 +607,7 @@ function mealExportSheets(){
     return (dayOrder[a.day] || 99) - (dayOrder[b.day] || 99) ||
       (kindOrder[a.meal] || 9) - (kindOrder[b.meal] || 9) ||
       MEAL_PLACES.indexOf(a.place) - MEAL_PLACES.indexOf(b.place) ||
-      String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN");
+      mealNameCmp(a.name, b.name);
   });
   var detRows = [["日期", "星期", "餐次", "姓名", "楼阁", "房号", "生活老师", "用餐地点", "登记人", "登记时间"]];
   recs.forEach(function(r){
@@ -602,7 +617,7 @@ function mealExportSheets(){
   });
   return [
     { sheet: "用餐汇总", rows: sumRows, widths: [12, 8, 12, 12, 12, 14] },
-    { sheet: "地点汇总", rows: placeRows, widths: [12, 8, 8, 8, 8, 10, 10, 8, 10, 12] },
+    { sheet: "地点汇总", rows: placeRows, widths: [12, 8, 8, 8, 8, 10, 10, 8, 10, 8, 12] },
     { sheet: "用餐明细", rows: detRows, widths: [12, 8, 8, 10, 8, 8, 10, 10, 10, 18] }
   ];
 }
@@ -694,6 +709,7 @@ function mealParseRows(arr){
       if(nm) push({ name: nm, room_no: "", house: "", teacher_name: "", note: "" });
     });
   }
+  out.sort(function(a, b){ return mealNameCmp(a.name, b.name); });
   return { names: out, skipped: skipped };
 }
 function mealParseText(txt){
@@ -707,6 +723,7 @@ function mealParseText(txt){
     seen[nm] = 1;
     out.push({ name: nm, room_no: "", house: "", teacher_name: "", note: "" });
   });
+  out.sort(function(a, b){ return mealNameCmp(a.name, b.name); });
   return { names: out, skipped: skipped };
 }
 function mealHandleFile(f){
