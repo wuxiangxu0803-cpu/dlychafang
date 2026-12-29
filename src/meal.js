@@ -8,8 +8,18 @@
    - 记录存 fy_meal_records；已登记名单可按餐查看、可撤销（撤销后回到待选）
    - 权限点：meal.manage（用餐管理）；往期存档只读，只能看统计与名单
    ============================================================ */
-var MEAL_PLACES = ["西餐", "中餐", "小火锅", "龙火锅", "快餐", "龙宫早餐", "未用餐"];
+/* 迭代 100：原来的「快餐」拆成「快餐自助」+「快餐充卡」两个地点（放在原来快餐的位置） */
+var MEAL_PLACES = ["西餐", "中餐", "小火锅", "龙火锅", "快餐自助", "快餐充卡", "龙宫早餐", "未用餐"];
 function mealIsSkipPlace(p){ return String(p || "") === "未用餐"; }
+/* 导出 / 已登记标签用的地点列：固定地点 + 历史记录里出现过的旧地点（如拆分前的「快餐」），避免合计对不上 */
+function mealPlaceCols(){
+  var extra = [];
+  (MEAL.records || []).forEach(function(r){
+    var p = String(r.place || "").trim();
+    if(p && MEAL_PLACES.indexOf(p) < 0 && extra.indexOf(p) < 0) extra.push(p);
+  });
+  return MEAL_PLACES.concat(extra);
+}
 var MEAL_KINDS = [
   { k: "breakfast", t: "早餐" },
   { k: "lunch",     t: "午餐" },
@@ -439,7 +449,7 @@ function mealRecCardHtml(){
   var recs = mealRecsOf(MEAL.day, MEAL.meal);
   var byPlace = {};
   recs.forEach(function(r){ var p = r.place || "—"; byPlace[p] = (byPlace[p] || 0) + 1; });
-  var tags = MEAL_PLACES.filter(function(p){ return byPlace[p]; }).map(function(p){
+  var tags = mealPlaceCols().filter(function(p){ return byPlace[p]; }).map(function(p){
     return '<span class="tag">' + esc(p) + " " + byPlace[p] + " 人</span>";
   }).join(" ");
   return '<div class="card mealrecs" id="mealRecCard"><h3>' + esc(mealDayLabel(MEAL.day)) + " " + esc(mealKindName(MEAL.meal)) +
@@ -570,10 +580,11 @@ function mealRosterInfoOf(rec){
 }
 function mealExportSheets(){
   var days = dayList(PERIOD.start, PERIOD.end);
+  var cols = mealPlaceCols();
   var sumRows = [["日期", "星期", "早餐（人）", "午餐（人）", "晚餐（人）", "当日合计（人）"]];
-  var placeRows = [["日期", "星期", "餐次"].concat(MEAL_PLACES).concat(["合计（人）"])];
+  var placeRows = [["日期", "星期", "餐次"].concat(cols).concat(["合计（人）"])];
   var totals = { breakfast: 0, lunch: 0, dinner: 0 }, placeTotals = {};
-  MEAL_PLACES.forEach(function(p){ placeTotals[p] = 0; });
+  cols.forEach(function(p){ placeTotals[p] = 0; });
   days.forEach(function(d){
     var ks = mealKindsOf(d, days), rowSum = 0;
     var sr = [d, mealDayWd(d)];
@@ -593,12 +604,12 @@ function mealExportSheets(){
         cnt[p] = (cnt[p] || 0) + 1;
         if(placeTotals[p] != null) placeTotals[p]++;
       });
-      placeRows.push([d, mealDayWd(d), k.t].concat(MEAL_PLACES.map(function(p){ return cnt[p] || 0; })).concat([recs.length]));
+      placeRows.push([d, mealDayWd(d), k.t].concat(cols.map(function(p){ return cnt[p] || 0; })).concat([recs.length]));
     });
   });
   var grand = totals.breakfast + totals.lunch + totals.dinner;
   sumRows.push(["合计", "", totals.breakfast, totals.lunch, totals.dinner, grand]);
-  placeRows.push(["合计", "", ""].concat(MEAL_PLACES.map(function(p){ return placeTotals[p]; })).concat([grand]));
+  placeRows.push(["合计", "", ""].concat(cols.map(function(p){ return placeTotals[p]; })).concat([grand]));
 
   var kindOrder = { breakfast: 1, lunch: 2, dinner: 3 };
   var dayOrder = {};
@@ -606,7 +617,7 @@ function mealExportSheets(){
   var recs = (MEAL.records || []).slice().sort(function(a, b){
     return (dayOrder[a.day] || 99) - (dayOrder[b.day] || 99) ||
       (kindOrder[a.meal] || 9) - (kindOrder[b.meal] || 9) ||
-      MEAL_PLACES.indexOf(a.place) - MEAL_PLACES.indexOf(b.place) ||
+      ((cols.indexOf(a.place) < 0 ? 99 : cols.indexOf(a.place)) - (cols.indexOf(b.place) < 0 ? 99 : cols.indexOf(b.place))) ||
       mealNameCmp(a.name, b.name);
   });
   var detRows = [["日期", "星期", "餐次", "姓名", "楼阁", "房号", "生活老师", "用餐地点", "登记人", "登记时间"]];
@@ -617,7 +628,7 @@ function mealExportSheets(){
   });
   return [
     { sheet: "用餐汇总", rows: sumRows, widths: [12, 8, 12, 12, 12, 14] },
-    { sheet: "地点汇总", rows: placeRows, widths: [12, 8, 8, 8, 8, 10, 10, 8, 10, 8, 12] },
+    { sheet: "地点汇总", rows: placeRows, widths: [12, 8, 8].concat(cols.map(function(p){ return String(p).length >= 4 ? 10 : 8; })).concat([12]) },
     { sheet: "用餐明细", rows: detRows, widths: [12, 8, 8, 10, 8, 8, 10, 10, 10, 18] }
   ];
 }
